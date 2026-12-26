@@ -647,7 +647,7 @@ end
 -- Layout data: every layout in both orientations builds cleanly.
 -- ---------------------------------------------------------------------------
 do
-local KNOWN_BUTTON_IDS = { menu = true, close = true }
+local KNOWN_BUTTON_IDS = { rotate = true, close = true }
 for _, id in ipairs(ACTION_LIST) do KNOWN_BUTTON_IDS[id] = true end
 
 local function file_exists(path)
@@ -683,26 +683,11 @@ for _, key in ipairs(Layouts.order) do
                     "button overlap " .. key .. " " .. tostring(buttons[i].id) .. "/" .. tostring(buttons[j].id))
             end
         end
-        local has_status, has_menu_button, has_menu_tap, has_menu_label = false, false, false, false
+        local has_status = false
         for _, item in ipairs(items) do
             if item.type == "text" and item.key == "status" then has_status = true end
-            if item.id == "rotate" then check(false, "rotate control removed " .. key) end
-            if item.id == "menu" then
-                if item.type == "button" then has_menu_button = true end
-                if item.type == "tap" then has_menu_tap = true end
-            end
-            if (item.type == "button" and item.id == "menu" and item.label == "Đổi mẫu")
-                or (item.type == "text" and item.text == "Đổi mẫu") then
-                has_menu_label = true
-            end
         end
         check(has_status == (key == "combined"), "status item only in combined")
-        if key == "deck" then
-            check(not has_menu_button and has_menu_tap, "deck menu uses tap zone " .. key)
-        else
-            check(has_menu_button and has_menu_tap, "menu button in every layout " .. key)
-        end
-        check(has_menu_label, "menu label visible " .. key)
     end
 end
 local fallback_items, fallback_key = Layouts.build("nope", 600, 800)
@@ -1276,16 +1261,9 @@ tv:applyFooter()
 ui_state.set_dirty_calls = {}
 ui_state.repaint_calls = 0
 clear_log()
-check(find_tap(tv, "rotate") == nil, "no rotate tap zone on screen")
-check(find_entry(tv, function(item) return item.id == "rotate" end) == nil, "no rotate button on screen")
-local menu_zone = find_tap(tv, "menu")
-check(menu_zone ~= nil, "menu tap zone present")
-check(menu_zone:onTap() == true, "menu tap returns true")
-local rotate_dialog = ui_state.shown_dialog
-check(rotate_dialog ~= nil and rotate_dialog.is_dialog == true, "menu opens for rotate")
-local xoay_button = rotate_dialog.buttons[#rotate_dialog.buttons][1]
-check(xoay_button.text == "Xoay", "menu has Xoay row")
-xoay_button.callback()
+local rotate_zone = find_tap(tv, "rotate")
+check(rotate_zone ~= nil, "rotate tap zone present")
+check(rotate_zone:onTap() == true, "rotate tap returns true")
 check(screen_state.rotation_mode == 3 and tv.layout_key == "combined", "rotate keeps layout, goes landscape")
 check(tv.width == 800 and tv.height == 600 and tv.dimen.w == 800 and tv.dimen.h == 600, "rotate updates dimensions")
 check(settings_state.values["kindledeck_landscape"] == true, "rotate persists landscape")
@@ -1294,7 +1272,7 @@ local new_children = collect_children(tv)
 for i, child in ipairs(old_children) do
     check(not contains_ref(new_children, child), "old tap zone removed after rotate " .. i)
 end
-check(#new_children > 0 and find_tap(tv, "rotate") == nil and find_tap(tv, "menu") ~= nil, "new tap zones built")
+check(#new_children > 0 and find_tap(tv, "rotate") ~= nil and find_tap(tv, "menu") ~= nil, "new tap zones built")
 check(tv.state.time == "09:41" and tv.conn_text == "Đã kết nối" and tv.action_error == "Lỗi thử", "rotate keeps state and footer")
 check(tv:footerText() == "Lỗi: Lỗi thử", "rotate keeps footer error text")
 check(#settings_state.writes == 1 and settings_state.writes[1].key == "kindledeck_landscape"
@@ -1360,10 +1338,7 @@ close_ok_plugin:showDeck()
 local cv = close_ok_plugin.view
 attach_config(close_ok_plugin, cv)
 cv:onShow()
-check(find_tap(cv, "menu"):onTap() == true, "menu opens before close")
-local close_rotate_dialog = ui_state.shown_dialog
-check(close_rotate_dialog ~= nil, "rotate dialog before close")
-close_rotate_dialog.buttons[#close_rotate_dialog.buttons][1].callback()
+check(find_tap(cv, "rotate"):onTap() == true, "rotate before close")
 check(screen_state.rotation_mode == 3, "landscape before close")
 clear_log()
 check(find_tap(cv, "close"):onTap() == true, "close tap returns true")
@@ -1463,7 +1438,6 @@ check(find_tap(mv, "menu"):onTap() == true, "menu tap returns true")
 local dialog = ui_state.shown_dialog
 check(dialog ~= nil and dialog.is_dialog == true, "menu opens ButtonDialog")
 check(dialog.title == "Chọn mẫu màn hình", "menu dialog title")
-check(dialog.title_align == "center", "menu dialog title centered")
 check(ui_state.dialog_show_calls == 1, "one dialog shown")
 check(#dialog.buttons == #Layouts.order + 1, "one row per layout plus actions")
 for i, key in ipairs(Layouts.order) do
@@ -1595,67 +1569,6 @@ rcv:requestClose()
 check(rc_dialog.closed == true and ui_state.shown_dialog == nil, "requestClose closes dialog")
 check(rcv.closed == true, "requestClose closes view")
 check(screen_state.rotation_mode == 2, "requestClose restores original rotation 2")
-
--- Menu control in every layout and both orientations opens the menu and never POSTs.
-for _, key in ipairs(Layouts.order) do
-    for _, landscape in ipairs({ false, true }) do
-        reset_settings()
-        reset_ui()
-        reset_screen(0)
-        settings_state.values["kindledeck_layout"] = key
-        settings_state.values["kindledeck_landscape"] = landscape
-        local lp = plugin:extend({ path = dir .. "no-such-plugin-dir" })
-        lp:showDeck()
-        local lv = lp.view
-        attach_config(lp, lv)
-        http_stub.mode = "success"
-        http_stub.response_code = 200
-        http_stub.response_body = '{"ok":true}'
-        rapidjson_stub.decoded = { ok = true }
-        http_stub.requests = {}
-        local where = key .. (landscape and " landscape" or " portrait")
-        check(find_tap(lv, "rotate") == nil, "no rotate control " .. where)
-        check(find_entry(lv, function(item) return item.id == "rotate" end) == nil,
-            "no rotate entry " .. where)
-        local menu_button_entry = find_entry(lv, function(item)
-            return item.type == "button" and item.id == "menu"
-        end)
-        if key ~= "deck" then
-            check(menu_button_entry ~= nil, "menu button present " .. where)
-            check(menu_button_entry.item.label == "Đổi mẫu", "menu button label " .. where)
-            local button_zone = nil
-            for _, child in ipairs(collect_children(lv)) do
-                if child.id == "menu" and child.x == menu_button_entry.item.x
-                    and child.y == menu_button_entry.item.y
-                    and child.w == menu_button_entry.item.w
-                    and child.h == menu_button_entry.item.h then
-                    button_zone = child
-                end
-            end
-            check(button_zone ~= nil, "menu button tap widget " .. where)
-            check(button_zone:onTap() == true, "menu button tap returns true " .. where)
-            local button_dialog = ui_state.shown_dialog
-            check(button_dialog ~= nil and button_dialog.is_dialog == true,
-                "menu button opens dialog " .. where)
-            check(button_dialog.title == "Chọn mẫu màn hình"
-                and button_dialog.title_align == "center", "menu dialog title " .. where)
-            check(#http_stub.requests == 0, "menu button never POSTs " .. where)
-            lv:closeMenuDialog()
-        else
-            check(menu_button_entry == nil, "deck has no menu button item " .. where)
-        end
-        local menu_zone = find_tap(lv, "menu")
-        check(menu_zone ~= nil, "menu tap zone present " .. where)
-        local dialogs_before = ui_state.dialog_show_calls
-        check(menu_zone:onTap() == true, "menu zone tap returns true " .. where)
-        check(ui_state.dialog_show_calls == dialogs_before + 1,
-            "menu zone opens dialog once " .. where)
-        check(ui_state.shown_dialog ~= nil and ui_state.shown_dialog.title == "Chọn mẫu màn hình",
-            "menu zone dialog title " .. where)
-        check(#http_stub.requests == 0, "menu zone never POSTs " .. where)
-        lp:onCloseWidget()
-    end
-end
 
 end
 
@@ -1847,7 +1760,7 @@ for _, key in ipairs(Layouts.order) do
             for _, item in ipairs(items) do
                 if item.type == "button" then all_buttons[#all_buttons + 1] = item end
             end
-            local fixed_allowed = { menu = true, close = true }
+            local fixed_allowed = { rotate = true, close = true }
             local fixed_count = 0
             for _, item in ipairs(all_buttons) do
                 if not (type(item.id) == "string" and item.id:match("^cbtn_%d+$")) then

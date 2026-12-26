@@ -24,7 +24,16 @@ Có sáu mẫu, mỗi mẫu có bản ngang và bản dọc. Hình dưới đây
 | **Thời tiết**<br>Có dự báo ba ngày | <img src="docs/images/weather-landscape.png" width="400" alt="Mẫu Thời tiết, ngang"> | <img src="docs/images/weather-portrait.png" width="225" alt="Mẫu Thời tiết, dọc"> |
 | **Tương phản đen**<br>Số liệu dạng thanh | <img src="docs/images/dark-landscape.png" width="400" alt="Mẫu Tương phản đen, ngang"> | <img src="docs/images/dark-portrait.png" width="225" alt="Mẫu Tương phản đen, dọc"> |
 
-Bấm nút "Đổi mẫu" (hoặc chạm vào giờ) để chọn mẫu khác, xoay màn hình hoặc thoát. Plugin nhớ mẫu và hướng cho lần mở sau.
+### Đổi mẫu, xoay màn hình
+
+Màn hình không có nút đổi mẫu riêng. **Chạm vào giờ** ở bất kỳ mẫu nào để mở menu:
+
+![Chạm vào giờ, rồi chọn mẫu trong menu](docs/images/change-layout.png)
+
+1. Chạm vào giờ.
+2. Chọn một trong sáu mẫu. Dấu ● chỉ mẫu đang dùng. "Xoay" đổi giữa ngang và dọc, "Thoát" đóng Kindle Deck.
+
+Plugin nhớ mẫu và hướng cho lần mở sau. Bạn cũng đổi được mẫu từ máy tính, trong [trang tùy chỉnh nút](#tự-chọn-nút).
 
 ## Tự chọn nút
 

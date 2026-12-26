@@ -26,7 +26,16 @@ There are six layouts. Each one has a landscape version and a portrait version. 
 | **Weather**<br>Includes a three-day forecast | <img src="docs/images/weather-landscape.png" width="400" alt="Weather layout, landscape"> | <img src="docs/images/weather-portrait.png" width="225" alt="Weather layout, portrait"> |
 | **Dark contrast**<br>Shows the metrics as bars | <img src="docs/images/dark-landscape.png" width="400" alt="Dark contrast layout, landscape"> | <img src="docs/images/dark-portrait.png" width="225" alt="Dark contrast layout, portrait"> |
 
-Tap "Đổi mẫu" (Change layout) or the time to open a menu. In the menu, you can change the layout, rotate the screen ("Xoay") or exit ("Thoát"). The plugin remembers the layout and the orientation.
+### Change the layout or rotate the screen
+
+The screen has no separate button for this. In any layout, **tap the time** to open the menu:
+
+![Tap the time, then select a layout in the menu](docs/images/change-layout.png)
+
+1. Tap the time.
+2. Select one of the six layouts. The ● mark shows the current layout. "Xoay" rotates the screen, and "Thoát" closes Kindle Deck.
+
+The plugin remembers the layout and the orientation. You can also change the layout from the PC, on the page to edit the buttons.
 
 ## Choose your own buttons
 

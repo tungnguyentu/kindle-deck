@@ -17,8 +17,7 @@ M.names = {
 }
 
 local CONTROLS = {
-    -- Opens the list of layouts. Rotate is in that list too.
-    menu = { id = "menu", icon = "dashboard", label = "Đổi mẫu" },
+    rotate = { id = "rotate", icon = "rotate", label = "Xoay" },
     close = { id = "close", icon = "close", label = "Thoát" },
 }
 -- Every layout has its own button list. This is how many buttons each one can show.
@@ -94,10 +93,10 @@ local function builder()
             b.button(buttons[i], x + col * (bw + gap), y + row * (bh + gap), bw, bh, icon_size, size, mode, extra)
         end
     end
-    -- Layout list and close in the top right corner.
+    -- Rotate and close icons in the top right corner.
     function b.corner(width)
-        b.button("menu", width - MARGIN - 64 * 2 - GAP - 12, MARGIN, 76, 64, 24, 14)
-        b.button("close", width - MARGIN - 64, MARGIN, 64, 64, 24, 14)
+        b.button("rotate", width - MARGIN - 64 * 2 - GAP, MARGIN, 64, 64, 26, 0)
+        b.button("close", width - MARGIN - 64, MARGIN, 64, 64, 26, 0)
     end
     function b.days(x, w, y, icon_size)
         local col = floor(w / 3)
@@ -117,7 +116,7 @@ local build = {}
 function build.combined(b, W, H, landscape, buttons)
     b.label(M.names.combined, 24, 71, 300, 28)
     if landscape then
-        b.button("menu", 524, 24, 128, 64, 0, 22, "row")
+        b.button("rotate", 540, 24, 112, 64, 0, 22, "row")
         b.button("close", 664, 24, 112, 64, 0, 22, "row")
         b.border(24, 96, 292, 420)
         b.text("time", 42, 176, 256, 64)
@@ -155,8 +154,8 @@ function build.combined(b, W, H, landscape, buttons)
         b.text("media_label", 42, 306, 100, 16)
         b.text("media_line", 150, 306, 408, 20)
         b.grid(buttons, 6, 24, 340, 552, 360, 2, GAP, 0, 22, "list")
-        b.text("status", 24, 750, 288, 15)
-        b.button("menu", 324, 712, 128, 64, 0, 22, "row")
+        b.text("status", 24, 750, 304, 15)
+        b.button("rotate", 340, 712, 112, 64, 0, 22, "row")
         b.button("close", 464, 712, 112, 64, 0, 22, "row")
     end
 end
@@ -200,14 +199,9 @@ function build.deck(b, W, H, landscape, buttons)
         local y = MARGIN + floor((i - 1) / cols) * (h + GAP)
         if i == 1 or i == weather_slot then
             b.rect(x, y, w, h, "black", 14)
-            local up = i == 1 and 22 or 0
-            b.text(i == 1 and "time" or "temp", x + 8, y + 92 - up, w - 16, 54, "center", "white")
-            b.text(i == 1 and "date_short" or "weather_text", x + 8, y + 126 - up, w - 16, 18, "center", "white")
-            if i == 1 then
-                b.rect(x + 20, y + h - 54, w - 40, 38, "white", 8)
-                b.label(CONTROLS.menu.label, x + 24, y + h - 29, w - 48, 18, "center")
-                b.tap("menu", x, y, w, h)
-            end
+            b.text(i == 1 and "time" or "temp", x + 8, y + 92, w - 16, 54, "center", "white")
+            b.text(i == 1 and "date_short" or "weather_text", x + 8, y + 126, w - 16, 18, "center", "white")
+            if i == 1 then b.tap("menu", x, y, w, h) end
         else
             if buttons[next_button] then
                 b.button(buttons[next_button], x, y, w, h, 64, 18, "stack", { radius = 14 })
@@ -261,7 +255,7 @@ function build.weather(b, W, H, landscape, buttons)
         b.tap("menu", 446, 24, 330, 120)
         b.text("date", 446, 134, 330, 20)
         b.grid(buttons, 6, 446, 154, 330, 346, 2, GAP, 40, 20)
-        b.grid({ "menu", "close" }, 2, 446, 512, 330, 64, 2, GAP, 24, 20, "row")
+        b.grid({ "rotate", "close" }, 2, 446, 512, 330, 64, 2, GAP, 24, 20, "row")
     else
         b.corner(W)
         b.text("time", 24, 88, 360, 84)
@@ -293,7 +287,7 @@ function build.dark(b, W, H, landscape, buttons)
         b.text("media_label", 28, 526, 324, 16, "left", "white")
         b.text("media_title", 28, 560, 324, 26, "left", "white")
         b.grid(buttons, 6, 404, 24, 372, 478, 1, 10, 36, 24, "list")
-        b.grid({ "menu", "close" }, 2, 404, 512, 372, 64, 2, 10, 24, 20, "row")
+        b.grid({ "rotate", "close" }, 2, 404, 512, 372, 64, 2, 10, 24, 20, "row")
     else
         b.rect(0, 0, W, 324)
         b.text("time", 28, 130, 350, 128, "left", "white")
@@ -309,7 +303,7 @@ function build.dark(b, W, H, landscape, buttons)
         b.text("media_label", 28, 260, 544, 16, "left", "white")
         b.text("media_title", 28, 296, 544, 26, "left", "white")
         b.grid(buttons, 6, 24, 348, 552, 352, 2, GAP, 36, 20, "list")
-        b.grid({ "menu", "close" }, 2, 24, 712, 552, 64, 2, GAP, 24, 20, "row")
+        b.grid({ "rotate", "close" }, 2, 24, 712, 552, 64, 2, GAP, 24, 20, "row")
     end
 end
 
