@@ -1,0 +1,16 @@
+[Unit]
+Description=Kindle Deck host service
+PartOf=graphical-session.target
+After=graphical-session.target
+StartLimitIntervalSec=0
+
+[Service]
+Environment=KINDLE_DECK_TOKEN_FILE=%h/.config/kindle-deck/token
+# Replace 192.168.1.10 with the LAN address of this PC.
+ExecStart=/usr/bin/python3 %h/kindle-deck/host/server.py --bind 192.168.1.10 --port 8770 --weather
+Restart=on-failure
+RestartSec=5
+KillMode=process
+
+[Install]
+WantedBy=graphical-session.target

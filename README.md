@@ -1,0 +1,116 @@
+# Kindle Deck
+
+Biến một chiếc Kindle đã jailbreak thành màn hình phụ cho máy tính Linux: xem giờ, thời tiết, CPU, RAM, đĩa, bài đang phát, và bấm nút để điều khiển máy tính qua Wi-Fi.
+
+![Mẫu Đồng hồ lớn](docs/images/clock-landscape.png)
+
+Dự án gồm hai phần:
+
+- `kindledeck.koplugin`: plugin KOReader, vẽ màn hình và gửi lệnh khi bạn chạm nút.
+- `host`: dịch vụ Python chạy trên máy tính, chỉ dùng thư viện chuẩn.
+
+## Các mẫu giao diện
+
+Có sáu mẫu, mỗi mẫu có bản ngang và bản dọc. Hình dưới đây do chính code của plugin vẽ ra trên máy tính bằng `tools/preview.lua`, với dữ liệu mẫu.
+
+| Mẫu | Ngang | Dọc |
+|---|---|---|
+| **Kết hợp**<br>Đủ thông tin và sáu nút | <img src="docs/images/combined-landscape.png" width="400" alt="Mẫu Kết hợp, ngang"> | <img src="docs/images/combined-portrait.png" width="225" alt="Mẫu Kết hợp, dọc"> |
+| **Đồng hồ lớn**<br>Đọc được giờ từ xa | <img src="docs/images/clock-landscape.png" width="400" alt="Mẫu Đồng hồ lớn, ngang"> | <img src="docs/images/clock-portrait.png" width="225" alt="Mẫu Đồng hồ lớn, dọc"> |
+| **Stream Deck**<br>Đủ mười nút | <img src="docs/images/deck-landscape.png" width="400" alt="Mẫu Stream Deck, ngang"> | <img src="docs/images/deck-portrait.png" width="225" alt="Mẫu Stream Deck, dọc"> |
+| **Trình phát nhạc**<br>Nút phát và âm lượng lớn | <img src="docs/images/music-landscape.png" width="400" alt="Mẫu Trình phát nhạc, ngang"> | <img src="docs/images/music-portrait.png" width="225" alt="Mẫu Trình phát nhạc, dọc"> |
+| **Thời tiết**<br>Có dự báo ba ngày | <img src="docs/images/weather-landscape.png" width="400" alt="Mẫu Thời tiết, ngang"> | <img src="docs/images/weather-portrait.png" width="225" alt="Mẫu Thời tiết, dọc"> |
+| **Tương phản đen**<br>Số liệu dạng thanh | <img src="docs/images/dark-landscape.png" width="400" alt="Mẫu Tương phản đen, ngang"> | <img src="docs/images/dark-portrait.png" width="225" alt="Mẫu Tương phản đen, dọc"> |
+
+Chạm vào giờ để mở menu đổi mẫu, xoay màn hình hoặc thoát. Plugin nhớ mẫu và hướng cho lần mở sau.
+
+Bản phác thảo HTML ban đầu nằm ở `docs/mock-combined.html` và `docs/mock-layouts.html`.
+
+## Yêu cầu
+
+- Kindle đã jailbreak, màn hình 600 × 800, có KOReader. Dự án được viết cho Kindle Basic 3 (KT4) và KOReader v2026.07.1. Các mẫu có số đo cố định, nên màn hình cỡ khác sẽ không khớp.
+- Máy tính chạy [Omarchy](https://omarchy.org) (Hyprland), Python 3.10 trở lên. Trên bản Linux khác, bạn sửa các lệnh trong `COMMANDS` ở `host/server.py`.
+- Hai máy cùng một mạng Wi-Fi.
+
+## Cài đặt
+
+Trong các lệnh dưới đây, `192.168.1.10` là địa chỉ của máy tính và `192.168.1.20` là địa chỉ của Kindle. Bạn thay bằng địa chỉ thật, và nên đặt IP cố định cho cả hai trong router.
+
+### 1. Máy tính
+
+Tải dự án về thư mục nhà, rồi tạo mã truy cập:
+
+```sh
+git clone https://github.com/tungnguyentu/kindle-deck.git ~/kindle-deck
+mkdir -p ~/.config/kindle-deck
+(umask 077; python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > ~/.config/kindle-deck/token)
+```
+
+Chép file dịch vụ mẫu, sửa `--bind` thành địa chỉ của máy tính, rồi bật dịch vụ:
+
+```sh
+cp ~/kindle-deck/systemd/kindle-deck.service ~/.config/systemd/user/
+nano ~/.config/systemd/user/kindle-deck.service
+systemctl --user daemon-reload
+systemctl --user enable --now kindle-deck
+```
+
+Nếu máy tính dùng `ufw`, mở cổng cho riêng Kindle:
+
+```sh
+sudo ufw allow from 192.168.1.20 to any port 8770 proto tcp
+```
+
+### 2. Kindle
+
+Tạo file `config.lua` có địa chỉ máy tính và mã truy cập. File này chứa mã bí mật và đã có trong `.gitignore`.
+
+```sh
+(umask 077; printf 'return {\n    base_url = "http://192.168.1.10:8770",\n    token = "%s",\n}\n' \
+    "$(cat ~/.config/kindle-deck/token)" > ~/.config/kindle-deck/config.lua)
+```
+
+Thoát KOReader, cắm Kindle qua USB, rồi chép plugin và `config.lua` vào:
+
+```sh
+cp -r ~/kindle-deck/kindledeck.koplugin /run/media/$USER/Kindle/koreader/plugins/
+cp ~/.config/kindle-deck/config.lua /run/media/$USER/Kindle/koreader/plugins/kindledeck.koplugin/
+```
+
+Ngắt Kindle an toàn, mở lại KOReader, vào menu "More tools" và chọn "Kindle Deck".
+
+### 3. Cập nhật qua Wi-Fi (không bắt buộc)
+
+Tạo một khóa SSH riêng và chép khóa công khai vào Kindle khi còn cắm USB:
+
+```sh
+ssh-keygen -t ed25519 -N '' -f ~/.ssh/kindle_deck_ed25519
+mkdir -p /run/media/$USER/Kindle/koreader/settings/SSH
+cat ~/.ssh/kindle_deck_ed25519.pub >> /run/media/$USER/Kindle/koreader/settings/SSH/authorized_keys
+echo 192.168.1.20 > ~/.config/kindle-deck/kindle-ip
+```
+
+Trong KOReader, vào "Network", "SSH server", bật "Login with key only" rồi bật máy chủ. Từ đó, lệnh sau chạy kiểm tra và chép bản mới. Lệnh này cần `luajit`. Sau khi chép, bạn mở lại KOReader.
+
+```sh
+~/kindle-deck/deploy.sh
+```
+
+Bản trước được giữ ở `/mnt/us/kindledeck-previous` trên Kindle.
+
+## Bảo mật và dữ liệu gửi ra ngoài
+
+- Dịch vụ chỉ nhận địa chỉ nội bộ và yêu cầu mã truy cập ở mọi lần gọi.
+- Kindle chỉ gửi tên nút. Máy tính đối chiếu với danh sách lệnh có sẵn và không chạy qua shell.
+- Kết nối là HTTP không mã hóa, nên chỉ dùng trong mạng bạn tin tưởng.
+- Khi có `--weather`, máy tính hỏi vị trí ở `geo.omarchy.org` và gửi tọa độ đó đến Open-Meteo mỗi 15 phút. Bỏ `--weather` để tắt.
+
+## Phát triển
+
+```sh
+(cd host && python3 -m unittest)
+(cd kindledeck.koplugin && luajit test_logic.lua)
+luajit tools/preview.lua clock landscape /tmp/clock.png
+```
+
+Lệnh cuối vẽ một mẫu ra ảnh PNG. Lệnh này cần Pillow, `rsvg-convert` và font Noto Sans. Số đo của các mẫu nằm trong `kindledeck.koplugin/kindledeck_layouts.lua`.

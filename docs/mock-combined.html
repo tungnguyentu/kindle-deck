@@ -1,0 +1,971 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kindle Desk · Mock giao diện</title>
+<style>
+  :root {
+    --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Liberation Sans", Arial, sans-serif;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: #e8e6e0;
+    color: #111;
+    font-family: var(--font);
+    font-size: 16px;
+    line-height: 1.4;
+  }
+  button { font-family: inherit; }
+
+  /* ---------- Trang và điều khiển (ngoài khung Kindle) ---------- */
+  .page {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 20px 20px 28px;
+  }
+  .app-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 10px 24px;
+    margin-bottom: 14px;
+  }
+  .app-kicker {
+    margin: 0 0 4px;
+    font-size: 12px;
+    line-height: 1.3;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: #3a3a3a;
+  }
+  .app-title {
+    margin: 0;
+    font-size: 28px;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+    font-weight: 800;
+    color: #111;
+  }
+  .app-sub {
+    margin: 8px 0 0;
+    max-width: 650px;
+    font-size: 14px;
+    line-height: 1.45;
+    color: #444;
+  }
+  .app-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .app-chip {
+    padding: 4px 8px;
+    border: 2px solid #111;
+    background: #fff;
+    white-space: nowrap;
+  }
+
+  .toolbar {
+    margin-bottom: 18px;
+    padding: 16px;
+    background: #fff;
+    border: 2px solid #111;
+  }
+  .control-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 16px 24px;
+  }
+  .control-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .control-refresh { margin-left: auto; }
+  .control-label {
+    font-size: 11px;
+    line-height: 1.2;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #3a3a3a;
+  }
+  .seg {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .seg-btn,
+  .refresh-btn {
+    position: relative;
+    min-width: 64px;
+    min-height: 64px;
+    padding: 0 18px;
+    border: 2px solid #111;
+    border-radius: 0;
+    background: #fff;
+    color: #111;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 15px;
+    line-height: 1.2;
+    font-weight: 700;
+    cursor: pointer;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .seg-btn[aria-pressed="true"]::after {
+    content: "";
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 8px;
+    height: 5px;
+    background: #111;
+  }
+  .refresh-btn { padding: 0 20px; background: #111; color: #fff; }
+  .refresh-btn svg { width: 22px; height: 22px; flex: 0 0 22px; display: block; }
+  .seg-btn:focus-visible,
+  .refresh-btn:focus-visible { outline: 3px solid #111; outline-offset: 3px; }
+  .seg-btn.is-flipped { background: #111 !important; color: #fff !important; }
+  .seg-btn.is-flipped::after { background: #fff; }
+  .refresh-btn.is-flipped { background: #fff !important; color: #111 !important; }
+
+  .status-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 2px solid #111;
+    font-size: 13px;
+    line-height: 1.4;
+    color: #333;
+  }
+  .status-mark { width: 10px; height: 10px; flex: 0 0 10px; background: #111; }
+  #mock-status { flex: 1 1 280px; min-width: 0; color: #222; }
+  .hash-readout {
+    padding: 3px 6px;
+    background: #ebe8e1;
+    color: #111;
+    font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .frame-housing { width: max-content; margin: 0 auto; }
+  .page-note {
+    max-width: 680px;
+    margin: 14px auto 0;
+    text-align: center;
+    font-size: 13px;
+    line-height: 1.5;
+    color: #444;
+  }
+
+  /* ---------- Khung Kindle: chỉ đen, trắng, không chuyển sắc ---------- */
+  .frame {
+    width: 600px;
+    height: 800px;
+    padding: 22px;
+    background: #fff;
+    color: #000;
+    border: 2px solid #000;
+    font-family: var(--font);
+    overflow: visible;
+  }
+  .frame[data-orientation="landscape"] { width: 800px; height: 600px; }
+
+  .frame-inner {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  .frame-head {
+    flex: 0 0 72px;
+    height: 72px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-width: 0;
+  }
+  .frame-title {
+    font-size: 28px;
+    line-height: 1.15;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+  .frame-meta {
+    flex: 0 0 auto;
+    padding: 4px 10px;
+    border: 2px solid #000;
+    font-size: 16px;
+    line-height: 1.2;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .stage { flex: 0 0 auto; min-width: 0; }
+  .screen { width: 100%; }
+
+  .frame-foot {
+    margin-top: auto;
+    padding-top: 10px;
+    border-top: 2px solid #000;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-width: 0;
+  }
+  .mock-label {
+    padding: 3px 8px;
+    background: #000;
+    color: #fff;
+    font-size: 16px;
+    line-height: 20px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+  .frame-note {
+    font-size: 16px;
+    line-height: 20px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  /* Nháy làm tươi: chỉ khung Kindle đổi nền, nội dung ẩn rồi hiện lại */
+  .frame.flash-black { background-color: #000; border-color: #000; }
+  .frame.flash-white { background-color: #fff; border-color: #fff; }
+  .frame.flash-black .frame-inner,
+  .frame.flash-white .frame-inner { visibility: hidden; }
+
+  /* ---------- Nút trên màn hình Kindle ---------- */
+  .key {
+    -webkit-appearance: none;
+    appearance: none;
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    min-width: 64px;
+    min-height: 64px;
+    padding: 12px 14px;
+    background: #fff;
+    color: #000;
+    border: 2px solid #000;
+    border-radius: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    text-align: left;
+    font-family: inherit;
+    font-size: 22px;
+    line-height: 1.14;
+    font-weight: 700;
+    cursor: pointer;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .key.is-flipped { background: #000; color: #fff; }
+  .key:focus-visible { outline: 3px solid #000; outline-offset: 3px; }
+  .key-icon { width: 26px; height: 26px; flex: 0 0 26px; display: block; }
+  .key-label { display: block; min-width: 0; text-wrap: balance; }
+
+  /* ---------- Dashboard ---------- */
+  .dash-grid { display: grid; gap: 12px; }
+  .frame[data-screen="dashboard"][data-orientation="portrait"] .dash-grid {
+    grid-template-columns: 552px;
+    grid-template-rows: 190px 116px 112px 124px;
+  }
+  .frame[data-screen="dashboard"][data-orientation="landscape"] .dash-grid {
+    width: 752px;
+    grid-template-columns: 370px 370px;
+    grid-template-rows: 182px 156px;
+  }
+  .block,
+  .metric-cell {
+    min-width: 0;
+    padding: 16px;
+    background: #fff;
+    border: 2px solid #000;
+  }
+  .clock-block {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+  }
+  .clock-time {
+    font-size: 96px;
+    line-height: 1.125;
+    font-weight: 800;
+    letter-spacing: -0.035em;
+    white-space: nowrap;
+  }
+  .clock-date {
+    align-self: flex-end;
+    font-size: 20px;
+    line-height: 1.2;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .weather-block {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-width: 0;
+  }
+  .weather-icon { width: 56px; height: 56px; flex: 0 0 56px; display: block; }
+  .frame[data-screen="dashboard"][data-orientation="landscape"] .weather-icon {
+    width: 64px;
+    height: 64px;
+    flex-basis: 64px;
+  }
+  .weather-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .label {
+    font-size: 16px;
+    line-height: 1.15;
+    font-weight: 800;
+    letter-spacing: 0.07em;
+    white-space: nowrap;
+  }
+  .weather-value {
+    font-size: 20px;
+    line-height: 1.2;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .metrics-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    min-width: 0;
+    min-height: 0;
+  }
+  .metric-cell {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .metric-head { display: flex; flex-direction: column; align-items: flex-start; }
+  .metric-label {
+    font-size: 16px;
+    line-height: 18px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+  }
+  .metric-value {
+    margin-top: 2px;
+    font-size: 28px;
+    line-height: 30px;
+    font-weight: 800;
+    white-space: nowrap;
+  }
+  .meter {
+    width: 100%;
+    min-width: 0;
+    height: 10px;
+    margin-top: 8px;
+    background: #fff;
+    border: 2px solid #000;
+  }
+  .meter-fill { display: block; height: 100%; background: #000; }
+
+  .media-block {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+  }
+  .media-label-row { display: flex; align-items: center; gap: 8px; }
+  .eq-icon { width: 18px; height: 18px; flex: 0 0 18px; display: block; }
+  .media-title {
+    margin: 6px 0 10px;
+    font-size: 20px;
+    line-height: 1.2;
+    font-weight: 700;
+    min-width: 0;
+  }
+  .media-meter { margin-top: 0; }
+
+  /* ---------- Deck ---------- */
+  .deck-grid { display: grid; gap: 12px; }
+  .frame[data-screen="deck"][data-orientation="portrait"] .deck-grid {
+    width: 552px;
+    grid-template-columns: 270px 270px;
+    grid-template-rows: repeat(5, 116px);
+  }
+  .frame[data-screen="deck"][data-orientation="landscape"] .deck-grid {
+    width: 748px;
+    margin-left: auto;
+    margin-right: auto;
+    grid-template-columns: repeat(5, 140px);
+    grid-template-rows: repeat(2, 150px);
+  }
+  .frame[data-screen="deck"][data-orientation="landscape"] .key {
+    flex-direction: column;
+    justify-content: center;
+    gap: 8px;
+    padding: 8px 2px;
+    letter-spacing: -0.03em;
+    text-align: center;
+  }
+
+  /* ---------- Kết hợp ---------- */
+  .combined-layout { display: grid; gap: 12px; }
+  .frame[data-screen="combined"][data-orientation="portrait"] .combined-layout {
+    width: 552px;
+    grid-template-columns: 270px 270px;
+    grid-template-rows: 232px 112px 112px 112px;
+  }
+  .frame[data-screen="combined"][data-orientation="portrait"] .summary { grid-column: 1 / -1; }
+  .frame[data-screen="combined"][data-orientation="landscape"] .combined-layout {
+    width: 752px;
+    grid-template-columns: 292px 218px 218px;
+    grid-template-rows: 132px 132px 132px;
+  }
+  .frame[data-screen="combined"][data-orientation="landscape"] .summary {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+  }
+
+  .summary {
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    padding: 16px;
+    background: #fff;
+    border: 2px solid #000;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .summary-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-width: 0;
+  }
+  .summary-clock { min-width: 0; }
+  .summary .clock-time { font-size: 64px; line-height: 1.125; letter-spacing: -0.025em; }
+  .summary .clock-date { align-self: flex-start; margin-top: 4px; }
+  .summary-weather { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .summary .weather-icon { width: 44px; height: 44px; flex-basis: 44px; }
+  .summary-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 12px;
+    padding-top: 8px;
+    border-top: 2px solid #000;
+    min-width: 0;
+  }
+  .sum-metric {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+    white-space: nowrap;
+  }
+  .sum-metric + .sum-metric { padding-left: 12px; border-left: 2px solid #000; }
+  .sum-label { font-size: 16px; line-height: 18px; font-weight: 800; }
+  .sum-val { font-size: 28px; line-height: 32px; font-weight: 800; }
+  .summary-media {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    min-width: 0;
+  }
+  .summary-title { font-size: 20px; line-height: 1.2; font-weight: 700; min-width: 0; }
+
+  .frame[data-screen="combined"][data-orientation="landscape"] .summary-top {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+  }
+  .frame[data-screen="combined"][data-orientation="landscape"] .summary-metrics {
+    column-gap: 6px;
+    padding-top: 10px;
+  }
+  .frame[data-screen="combined"][data-orientation="landscape"] .sum-metric {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+  .frame[data-screen="combined"][data-orientation="landscape"] .sum-metric + .sum-metric { padding-left: 8px; }
+  .frame[data-screen="combined"][data-orientation="landscape"] .sum-val { line-height: 30px; }
+  .frame[data-screen="combined"][data-orientation="landscape"] .summary-media {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding-top: 10px;
+    border-top: 2px solid #000;
+  }
+  .frame[data-screen="combined"][data-orientation="landscape"] .summary-title { letter-spacing: -0.02em; }
+
+  @media (max-width: 720px) {
+    .control-refresh { margin-left: 0; }
+    .page { padding-left: 16px; padding-right: 16px; }
+  }
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="app-head">
+    <div>
+      <p class="app-kicker">Mô phỏng giao diện · Chưa nối thiết bị</p>
+      <h1 class="app-title">Kindle Desk trên bàn làm việc</h1>
+      <p class="app-sub">Xem trước ba màn hình ở hai hướng trước khi dựng thật. Mọi thao tác trong trang chỉ là mô phỏng, không gửi lệnh và không gọi mạng.</p>
+    </div>
+    <div class="app-meta" aria-label="Thông số khung mô phỏng">
+      <span class="app-chip">Khung dọc 600 × 800</span>
+      <span class="app-chip">Khung ngang 800 × 600</span>
+      <span class="app-chip">Tỉ lệ 1:1</span>
+    </div>
+  </header>
+
+  <section class="toolbar" aria-label="Điều khiển màn hình mô phỏng">
+    <div class="control-row">
+      <div class="control-group" role="group" aria-labelledby="label-screen">
+        <span class="control-label" id="label-screen">Màn hình</span>
+        <div class="seg">
+          <button type="button" class="seg-btn" data-screen="dashboard" aria-pressed="false">Dashboard</button>
+          <button type="button" class="seg-btn" data-screen="deck" aria-pressed="false">Deck</button>
+          <button type="button" class="seg-btn" data-screen="combined" aria-pressed="true">Kết hợp</button>
+        </div>
+      </div>
+
+      <div class="control-group" role="group" aria-labelledby="label-orientation">
+        <span class="control-label" id="label-orientation">Hướng</span>
+        <div class="seg">
+          <button type="button" class="seg-btn" data-orientation="portrait" aria-pressed="true">Dọc</button>
+          <button type="button" class="seg-btn" data-orientation="landscape" aria-pressed="false">Ngang</button>
+        </div>
+      </div>
+
+      <div class="control-group control-refresh">
+        <span class="control-label" id="label-refresh">Hiệu ứng e-ink</span>
+        <button type="button" class="refresh-btn" id="refresh-btn" aria-describedby="label-refresh">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 12a8 8 0 1 1-2.34-5.66"/>
+            <path d="M20 4.5v7h-7"/>
+          </svg>
+          <span>Làm tươi toàn màn hình</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="status-bar">
+      <span class="status-mark" aria-hidden="true"></span>
+      <span id="mock-status" role="status" aria-live="polite">Sẵn sàng · chưa gửi lệnh nào.</span>
+      <span class="hash-readout" id="hash-readout">#combined-portrait</span>
+    </div>
+  </section>
+
+  <div class="frame-housing">
+    <div class="frame" id="frame" data-screen="combined" data-orientation="portrait" aria-label="Khung Kindle mô phỏng">
+      <div class="frame-inner">
+        <header class="frame-head">
+          <div class="frame-title" id="frame-title">Kết hợp</div>
+          <span class="frame-meta" id="frame-meta">Dọc · 600 × 800 px</span>
+        </header>
+        <div class="stage" id="stage"></div>
+        <footer class="frame-foot">
+          <span class="mock-label">MOCK · DỮ LIỆU MẪU</span>
+          <span class="frame-note">Không gửi lệnh thật</span>
+        </footer>
+      </div>
+    </div>
+  </div>
+
+  <p class="page-note">Khung hiển thị 1:1 ở mức thu phóng 100%. Cửa sổ nhỏ hơn sẽ cuộn được. Không có tệp ngoài, phông chữ ngoài hay yêu cầu mạng.</p>
+</main>
+
+<template id="tpl-dashboard">
+  <div class="screen dashboard-screen">
+    <div class="dash-grid">
+      <section class="block clock-block" aria-label="Giờ và ngày">
+        <div class="clock-time">09:41</div>
+        <div class="clock-date">Thứ Bảy, 26/12</div>
+      </section>
+
+      <section class="block weather-block" aria-label="Thời tiết">
+        <svg class="weather-icon" viewBox="0 0 48 48" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" stroke-linejoin="round">
+          <circle cx="15" cy="15" r="6.5"/>
+          <path d="M15 4v4M15 22v4M4 15h4M22 15h4M7.2 7.2l2.8 2.8M20 20l2.8 2.8M22.8 7.2L20 10M10 20l-2.8 2.8"/>
+          <path d="M16 38h19a6 6 0 0 0 1.2-11.88A9 9 0 0 0 18.2 23.4 7.5 7.5 0 0 0 16 38Z" fill="#fff"/>
+        </svg>
+        <div class="weather-copy">
+          <span class="label">THỜI TIẾT</span>
+          <span class="weather-value">28 °C · Có mây</span>
+        </div>
+      </section>
+
+      <section class="metrics-row" aria-label="Tài nguyên máy">
+        <div class="metric-cell" role="group" aria-label="CPU 18%">
+          <div class="metric-head">
+            <span class="metric-label">CPU</span>
+            <span class="metric-value">18%</span>
+          </div>
+          <div class="meter" aria-hidden="true"><span class="meter-fill" style="width:18%"></span></div>
+        </div>
+        <div class="metric-cell" role="group" aria-label="RAM 42%">
+          <div class="metric-head">
+            <span class="metric-label">RAM</span>
+            <span class="metric-value">42%</span>
+          </div>
+          <div class="meter" aria-hidden="true"><span class="meter-fill" style="width:42%"></span></div>
+        </div>
+        <div class="metric-cell" role="group" aria-label="Đĩa 61%">
+          <div class="metric-head">
+            <span class="metric-label">Đĩa</span>
+            <span class="metric-value">61%</span>
+          </div>
+          <div class="meter" aria-hidden="true"><span class="meter-fill" style="width:61%"></span></div>
+        </div>
+      </section>
+
+      <section class="block media-block" aria-label="Bài đang phát">
+        <div class="media-label-row">
+          <svg class="eq-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square">
+            <path d="M4 15v5M9 9v11M14 4v16M19 11v9"/>
+          </svg>
+          <span class="label">ĐANG PHÁT</span>
+        </div>
+        <p class="media-title">Morning Loop · Demo Artist</p>
+        <div class="meter media-meter" aria-hidden="true"><span class="meter-fill" style="width:38%"></span></div>
+      </section>
+    </div>
+  </div>
+</template>
+
+<template id="tpl-deck">
+  <div class="screen deck-screen">
+    <div class="deck-grid">
+      <button type="button" class="key" data-key="play-pause">
+        <svg class="key-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 5.5v13l9-6.5-9-6.5Z" fill="currentColor" stroke="none"/>
+          <path d="M17 5.5v13M20.5 5.5v13"/>
+        </svg>
+        <span class="key-label">Phát/Tạm dừng</span>
+      </button>
+      <button type="button" class="key" data-key="volume-down">
+        <svg class="key-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/>
+          <path d="M16 12h4.5"/>
+        </svg>
+        <span class="key-label">Giảm âm lượng</span>
+      </button>
+      <button type="button" class="key" data-key="volume-up">
+        <svg class="key-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/>
+          <path d="M16 12h4.5M18.25 9.75v4.5"/>
+        </svg>
+        <span class="key-label">Tăng âm lượng</span>
+      </button>
+      <button type="button" class="key" data-key="mute-mic">
+        <svg class="key-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="9" y="3" width="6" height="11" rx="3"/>
+          <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7M4 4l16 16"/>
+        </svg>
+        <span class="key-label">Tắt mic</span>
+      </button>
+      <button type="button" class="key" data-key="workspace-1">
+        <svg class="key-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3.5" y="5" width="7.5" height="14" fill="currentColor"/>
+          <rect x="13" y="5" width="7.5" height="14"/>
+        </svg>
+        <span class="key-label">Workspace 1</span>
+      </button>
+      <button type="button" class="key" data-key="workspace-2">
+        <svg class="key-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3.5" y="5" width="7.5" height="14"/>
+          <rect x="13" y="5" width="7.5" height="14" fill="currentColor"/>
+        </svg>
+        <span class="key-label">Workspace 2</span>
+      </button>
+      <button type="button" class="key" data-key="terminal">
+        <svg class="key-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="16"/>
+          <path d="M7 9l3.5 3L7 15M12.5 15H17"/>
+        </svg>
+        <span class="key-label">Terminal</span>
+      </button>
+      <button type="button" class="key" data-key="browser">
+        <svg class="key-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="16"/>
+          <path d="M3 8.5h18"/>
+          <circle cx="12" cy="14.5" r="3.3"/>
+          <path d="M8.7 14.5h6.6M12 11.2c-1.8 1.8-1.8 4.8 0 6.6M12 11.2c1.8 1.8 1.8 4.8 0 6.6"/>
+        </svg>
+        <span class="key-label">Trình duyệt</span>
+      </button>
+      <button type="button" class="key" data-key="screenshot">
+        <svg class="key-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 8h3l1.8-2.5h6.4L17 8h3v11H4z"/>
+          <circle cx="12" cy="13.5" r="3.2"/>
+        </svg>
+        <span class="key-label">Chụp màn hình</span>
+      </button>
+      <button type="button" class="key" data-key="lock">
+        <svg class="key-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="5" y="10.5" width="14" height="9.5"/>
+          <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>
+          <circle cx="12" cy="15.2" r="1.2" fill="currentColor" stroke="none"/>
+        </svg>
+        <span class="key-label">Khóa máy</span>
+      </button>
+    </div>
+  </div>
+</template>
+
+<template id="tpl-combined">
+  <div class="screen combined-screen">
+    <div class="combined-layout">
+      <section class="summary" aria-label="Tóm tắt">
+        <div class="summary-top">
+          <div class="summary-clock">
+            <div class="clock-time">09:41</div>
+            <div class="clock-date">Thứ Bảy, 26/12</div>
+          </div>
+          <div class="summary-weather">
+            <svg class="weather-icon" viewBox="0 0 48 48" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" stroke-linejoin="round">
+              <circle cx="15" cy="15" r="6.5"/>
+              <path d="M15 4v4M15 22v4M4 15h4M22 15h4M7.2 7.2l2.8 2.8M20 20l2.8 2.8M22.8 7.2L20 10M10 20l-2.8 2.8"/>
+              <path d="M16 38h19a6 6 0 0 0 1.2-11.88A9 9 0 0 0 18.2 23.4 7.5 7.5 0 0 0 16 38Z" fill="#fff"/>
+            </svg>
+            <div class="weather-copy">
+              <span class="label">THỜI TIẾT</span>
+              <span class="weather-value">28 °C · Có mây</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="summary-metrics">
+          <div class="sum-metric"><span class="sum-label">CPU</span> <span class="sum-val">18%</span></div>
+          <div class="sum-metric"><span class="sum-label">RAM</span> <span class="sum-val">42%</span></div>
+          <div class="sum-metric"><span class="sum-label">Đĩa</span> <span class="sum-val">61%</span></div>
+        </div>
+
+        <div class="summary-media">
+          <span class="label">ĐANG PHÁT</span>
+          <span class="summary-title">Morning Loop · Demo Artist</span>
+        </div>
+      </section>
+
+      <button type="button" class="key" data-key="play-pause">
+        <svg class="key-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 5.5v13l9-6.5-9-6.5Z" fill="currentColor" stroke="none"/>
+          <path d="M17 5.5v13M20.5 5.5v13"/>
+        </svg>
+        <span class="key-label">Phát/Tạm dừng</span>
+      </button>
+      <button type="button" class="key" data-key="volume-down">
+        <svg class="key-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/>
+          <path d="M16 12h4.5"/>
+        </svg>
+        <span class="key-label">Giảm âm lượng</span>
+      </button>
+      <button type="button" class="key" data-key="volume-up">
+        <svg class="key-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/>
+          <path d="M16 12h4.5M18.25 9.75v4.5"/>
+        </svg>
+        <span class="key-label">Tăng âm lượng</span>
+      </button>
+      <button type="button" class="key" data-key="mute-mic">
+        <svg class="key-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="9" y="3" width="6" height="11" rx="3"/>
+          <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7M4 4l16 16"/>
+        </svg>
+        <span class="key-label">Tắt mic</span>
+      </button>
+      <button type="button" class="key" data-key="workspace-1">
+        <svg class="key-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3.5" y="5" width="7.5" height="14" fill="currentColor"/>
+          <rect x="13" y="5" width="7.5" height="14"/>
+        </svg>
+        <span class="key-label">Workspace 1</span>
+      </button>
+      <button type="button" class="key" data-key="workspace-2">
+        <svg class="key-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3.5" y="5" width="7.5" height="14"/>
+          <rect x="13" y="5" width="7.5" height="14" fill="currentColor"/>
+        </svg>
+        <span class="key-label">Workspace 2</span>
+      </button>
+    </div>
+  </div>
+</template>
+
+<script>
+(function () {
+  'use strict';
+
+  var SCREENS = {
+    dashboard: { title: 'Dashboard' },
+    deck: { title: 'Deck' },
+    combined: { title: 'Kết hợp' }
+  };
+  var ORIENTATIONS = {
+    portrait: { label: 'Dọc', size: '600 × 800 px' },
+    landscape: { label: 'Ngang', size: '800 × 600 px' }
+  };
+
+  var frame = document.getElementById('frame');
+  var stage = document.getElementById('stage');
+  var frameTitle = document.getElementById('frame-title');
+  var frameMeta = document.getElementById('frame-meta');
+  var statusText = document.getElementById('mock-status');
+  var hashReadout = document.getElementById('hash-readout');
+  var screenButtons = Array.prototype.slice.call(document.querySelectorAll('.seg-btn[data-screen]'));
+  var orientationButtons = Array.prototype.slice.call(document.querySelectorAll('.seg-btn[data-orientation]'));
+
+  var state = { screen: 'combined', orientation: 'portrait' };
+  var pulseTimers = new WeakMap();
+  var flashing = false;
+
+  function has(object, key) {
+    return Object.prototype.hasOwnProperty.call(object, key);
+  }
+
+  function readHash() {
+    var raw = window.location.hash.replace(/^#/, '').toLowerCase();
+    var parts = raw.split('-');
+    if (parts.length === 2 && has(SCREENS, parts[0]) && has(ORIENTATIONS, parts[1])) {
+      return { screen: parts[0], orientation: parts[1] };
+    }
+    return { screen: 'combined', orientation: 'portrait' };
+  }
+
+  function hashFor(next) {
+    return '#' + next.screen + '-' + next.orientation;
+  }
+
+  function syncHash() {
+    var nextHash = hashFor(state);
+    if (window.location.hash === nextHash) return;
+    try {
+      window.history.replaceState(null, '', nextHash);
+    } catch (error) {
+      window.location.hash = nextHash;
+    }
+  }
+
+  function setStatus(message) {
+    statusText.textContent = message;
+  }
+
+  function pulseButton(button) {
+    var previous = pulseTimers.get(button);
+    if (previous) window.clearTimeout(previous);
+    button.classList.add('is-flipped');
+    var timer = window.setTimeout(function () {
+      button.classList.remove('is-flipped');
+      pulseTimers.delete(button);
+    }, 160);
+    pulseTimers.set(button, timer);
+  }
+
+  function applyState(next) {
+    state.screen = has(SCREENS, next.screen) ? next.screen : 'combined';
+    state.orientation = has(ORIENTATIONS, next.orientation) ? next.orientation : 'portrait';
+
+    frame.dataset.screen = state.screen;
+    frame.dataset.orientation = state.orientation;
+
+    var template = document.getElementById('tpl-' + state.screen);
+    stage.replaceChildren(template.content.cloneNode(true));
+
+    frameTitle.textContent = SCREENS[state.screen].title;
+    frameMeta.textContent = ORIENTATIONS[state.orientation].label + ' · ' + ORIENTATIONS[state.orientation].size;
+
+    screenButtons.forEach(function (button) {
+      button.setAttribute('aria-pressed', button.dataset.screen === state.screen ? 'true' : 'false');
+    });
+    orientationButtons.forEach(function (button) {
+      button.setAttribute('aria-pressed', button.dataset.orientation === state.orientation ? 'true' : 'false');
+    });
+
+    hashReadout.textContent = hashFor(state);
+    syncHash();
+  }
+
+  function startRefresh() {
+    if (flashing) return;
+    flashing = true;
+    frame.classList.remove('flash-white');
+    frame.classList.add('flash-black');
+    setStatus('Đang làm tươi khung: đen 90 ms → trắng 90 ms → nội dung.');
+    window.setTimeout(function () {
+      frame.classList.remove('flash-black');
+      frame.classList.add('flash-white');
+      window.setTimeout(function () {
+        frame.classList.remove('flash-white');
+        flashing = false;
+        setStatus('Đã làm tươi khung mô phỏng · dữ liệu giữ nguyên.');
+      }, 90);
+    }, 90);
+  }
+
+  document.addEventListener('click', function (event) {
+    if (!(event.target instanceof Element)) return;
+    var button = event.target.closest('button');
+    if (!button) return;
+
+    pulseButton(button);
+
+    if (button.matches('.seg-btn[data-screen]')) {
+      applyState({ screen: button.dataset.screen, orientation: state.orientation });
+      setStatus('Đang xem ' + SCREENS[state.screen].title + ' · ' + ORIENTATIONS[state.orientation].label + ' · ' + ORIENTATIONS[state.orientation].size + '.');
+      return;
+    }
+
+    if (button.matches('.seg-btn[data-orientation]')) {
+      applyState({ screen: state.screen, orientation: button.dataset.orientation });
+      setStatus('Đang xem ' + SCREENS[state.screen].title + ' · ' + ORIENTATIONS[state.orientation].label + ' · ' + ORIENTATIONS[state.orientation].size + '.');
+      return;
+    }
+
+    if (button.id === 'refresh-btn') {
+      startRefresh();
+      return;
+    }
+
+    if (button.classList.contains('key')) {
+      var label = button.querySelector('.key-label');
+      setStatus('Đã mô phỏng: ' + (label ? label.textContent : 'nút') + ' · chỉ đảo màu, không gửi lệnh.');
+    }
+  });
+
+  window.addEventListener('hashchange', function () {
+    applyState(readHash());
+  });
+
+  applyState(readHash());
+}());
+</script>
+</body>
+</html>
