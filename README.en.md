@@ -15,7 +15,7 @@ The text on the Kindle screen and on the button page is in Vietnamese. You can g
 
 ## Layouts
 
-There are six layouts. Each one has a landscape version and a portrait version. The plugin code drew these images on a PC with `tools/preview.lua` and sample data.
+There are seven layouts. Each one has a landscape version and a portrait version. The plugin code drew these images on a PC with `tools/preview.lua` and sample data.
 
 | Layout | Landscape | Portrait |
 |---|---|---|
@@ -25,6 +25,7 @@ There are six layouts. Each one has a landscape version and a portrait version. 
 | **Music player**<br>Large play and volume buttons | <img src="docs/images/music-landscape.png" width="400" alt="Music player layout, landscape"> | <img src="docs/images/music-portrait.png" width="225" alt="Music player layout, portrait"> |
 | **Weather**<br>Includes a three-day forecast | <img src="docs/images/weather-landscape.png" width="400" alt="Weather layout, landscape"> | <img src="docs/images/weather-portrait.png" width="225" alt="Weather layout, portrait"> |
 | **Dark contrast**<br>Shows the metrics as bars | <img src="docs/images/dark-landscape.png" width="400" alt="Dark contrast layout, landscape"> | <img src="docs/images/dark-portrait.png" width="225" alt="Dark contrast layout, portrait"> |
+| **Agent board**<br>Shows which agent waits for you | <img src="docs/images/agents-landscape.png" width="400" alt="Agent board layout, landscape"> | <img src="docs/images/agents-portrait.png" width="225" alt="Agent board layout, portrait"> |
 
 ### Change the layout or rotate the screen
 
@@ -33,7 +34,7 @@ The screen has no separate button for this. In any layout, **tap the time** to o
 ![Tap the time, then select a layout in the menu](docs/images/change-layout.png)
 
 1. Tap the time.
-2. Select one of the six layouts. The ● mark shows the current layout. "Xoay" rotates the screen, and "Thoát" closes Kindle Deck.
+2. Select one of the seven layouts. The ● mark shows the current layout. "Xoay" rotates the screen, and "Thoát" closes Kindle Deck.
 
 The plugin remembers the layout and the orientation. You can also change the layout from the PC, on the page to edit the buttons.
 
@@ -49,10 +50,20 @@ Each layout has its own buttons. Select a layout in the top row, then edit its b
 
 There are 240 icons, such as robots, AI and the logos of well-known applications. You can search the functions, the applications and the icons. The page is in Vietnamese, and most icons also have English search words.
 
-- The Stream Deck layout has up to 10 buttons. The other layouts have up to 6.
+- The Stream Deck layout has up to 10 buttons. The other layouts have up to 6. The Agent board has no buttons.
 - The Combined layout shows only the button names. The three large buttons of the Music player layout show only the icons.
 
 A command runs directly, not in a shell, so symbols such as `|`, `>` and `&&` have no effect. If you need them, write a script and let the button run the script. The list is saved in `~/.config/kindle-deck/buttons.json`.
+
+## Agent board
+
+This layout shows the coding agents that run in the Tern terminal, in three groups: "Chờ bạn" (waits for you), "Đang làm" (works) and "Xong" (done). The number on the black bar is the total for the group. Below it are up to three cards in landscape and two cards in portrait. Tap a card to open that agent on the PC.
+
+- The board finds Claude Code, Codex and OpenCode. It also finds agents on another computer that the Tern window is connected to. Agents outside Tern do not show.
+- The Kindle gets only the task title, folder name, agent type and state. It does not get the conversation.
+- The data can be up to about 30 seconds old. The time on a card starts when the agent changes its state. It is empty if the service started after that change.
+- The board uses the state that Tern reports. If an agent continues by itself after a background task, Tern still reports it as done.
+- OpenCode shows only "Đang làm" and "Xong", because Tern does not report when OpenCode waits for an answer.
 
 ## Mocks
 

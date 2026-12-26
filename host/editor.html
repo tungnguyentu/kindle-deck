@@ -76,6 +76,7 @@ input, select { width: 100%; min-height: 44px; padding: 8px 12px; background: va
 .icons img { width: 26px }
 .icons [aria-pressed="true"] { background: #000 }
 .icons [aria-pressed="true"] img { filter: invert(1) }
+.panel.fixed > :not(#no-slots) { display: none }
 .row { display: flex; flex-wrap: wrap; gap: 8px }
 .plain { min-height: 44px; padding: 8px 14px; border: 1px solid var(--soft); border-radius: 6px; background: transparent }
 .plain:hover:not(:disabled) { border-color: var(--ink) }
@@ -114,6 +115,7 @@ button:disabled { opacity: .45; cursor: default }
   </section>
 
   <form class="panel" id="panel" autocomplete="off">
+    <p id="no-slots" hidden>Mẫu này không có nút để sửa. Nó hiện các agent đang chạy trong Tern. Trên Kindle, chạm vào một thẻ để mở agent đó trên máy tính.</p>
     <h2 id="heading"></h2>
     <fieldset>
       <legend>Khi bấm sẽ</legend>
@@ -213,11 +215,25 @@ function drawBackground() {
     label.textContent = text
     svg.append(label)
   }
+  const drawCard = ({ x, y, w, h, agent }) => {
+    outline({ x, y, w, h })
+    image(agent.icon, x + 12, y + 12, 28)
+    write(agent.age, x + w - 12, y + 34, 16, 'right')
+    const lines = ['']
+    for (const word of agent.title.split(' ')) {
+      const line = `${lines.at(-1)} ${word}`.trim()
+      if (line.length * 19 * .57 > w - 24) lines.push(word)
+      else lines[lines.length - 1] = line
+    }
+    lines.slice(0, 2).forEach((line, i) => write(line, x + 12, y + 68 + 25 * i, 19, 'left'))
+    write(agent.where, x + 12, y + h - 13, 15, 'left')
+  }
   for (const item of layout.items) {
     const { type, x, y, w, h, size, color } = item
     if (type === 'rect') svg.append(node('rect', { x, y, width: w, height: h, rx: item.radius, fill: color }))
     if (type === 'border') outline(item)
     if (type === 'icon') image(item.name, x, y, size)
+    if (type === 'card') drawCard(item)
     if (type === 'text') write(item.text, x + { left: 0, center: w / 2, right: w }[item.align], y, size, item.align, color)
     if (type === 'bar') {
       outline(item, color)
@@ -338,7 +354,10 @@ function choose(item) {
 
 function drawPanel() {
   const button = buttons[selected]
-  $('panel').hidden = !button
+  $('panel').hidden = !button && layout.slots > 0
+  $('panel').classList.toggle('fixed', !layout.slots)
+  $('no-slots').hidden = layout.slots > 0
+  $('reset').disabled = !layout.slots
   if (!button) return
   $('heading').textContent = `Nút ${selected + 1}`
   for (const radio of $('kinds').querySelectorAll('input')) radio.checked = radio.value === button.type

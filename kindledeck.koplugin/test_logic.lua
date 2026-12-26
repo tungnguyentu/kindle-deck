@@ -176,7 +176,15 @@ package.preload["ui/widget/textwidget"] = function()
         return o
     end
     function Widget:setText(text) self.text = text end
-    function Widget:getWidth() return self.width or 0 end
+    function Widget:getWidth()
+        if self.width then return self.width end
+        local face = tonumber(self.face) or 0
+        local width = #tostring(self.text or "") * face
+        if self.max_width and self.max_width > 0 and width > self.max_width then
+            return self.max_width
+        end
+        return width
+    end
     function Widget:getBaseline() return 0 end
     function Widget:free() self.freed = true end
     function Widget:paintTo(bb, x, y)
@@ -354,7 +362,10 @@ end
 local function all_widgets(view)
     local list = {}
     for _, entry in ipairs(view.paint_items or {}) do
-        for _, field in ipairs({ "text_widget", "label_widget", "icon_widget" }) do
+        for _, field in ipairs({
+            "text_widget", "label_widget", "icon_widget",
+            "age_widget", "title1_widget", "title2_widget", "where_widget",
+        }) do
             if entry[field] then list[#list + 1] = entry[field] end
         end
     end
@@ -590,6 +601,164 @@ check(pure.text_value({}, "unknown") == "", "unknown key empty")
 check(pure.icon_name_for(ws, "weather") == "moon", "weather icon")
 check(pure.icon_name_for(ws, "day1") == "sun" and pure.icon_name_for(ws, "day3") == "rain", "day icons")
 check(pure.icon_name_for({ weather_detail = { icon = "../evil" } }, "weather") == nil, "unknown icon rejected")
+
+-- Coding agents: cleaning, text keys and the 0-slot button list.
+do
+    local before = pure.normalize_state({}, NULL)
+    check(before.agents == nil, "absent agents is nil")
+    check(pure.text_value(before, "agents_note") == "", "agents_note is empty before the first answer")
+    check(pure.text_value(before, "waiting_count") == ""
+        and pure.text_value(before, "working_empty") == "", "agents keys empty before first answer")
+
+    for _, bad_agents in ipairs({ NULL, "bad", 5, true }) do
+        local cleaned_bad = pure.normalize_state({ time = "09:41", agents = bad_agents }, NULL)
+        check(cleaned_bad.agents == nil, "invalid agents dropped")
+        check(pure.text_value(cleaned_bad, "agents_note") == "Chưa đọc được Tern",
+            "agents_note unreadable when agents is nil")
+        check(pure.text_value(cleaned_bad, "waiting_count") == ""
+            and pure.text_value(cleaned_bad, "waiting_empty") == "", "agents group keys empty when nil")
+    end
+    check(pure.text_value({ time = "09:41" }, "agents_note") == "Chưa đọc được Tern",
+        "old answer without agents is unreadable")
+
+    local too_long_id = "a_" .. string.rep("9", 31)
+    local full = pure.normalize_state({
+        date_short = "CN, 27/12",
+        agents = {
+            waiting = {
+                count = 2,
+                items = {
+                    { id = "a_123", title = "Làm báo cáo", where = "webmail · Mac",
+                        icon = "claude", age = "4 phút" },
+                    { id = "a_7", title = "Kiểm tra", where = NULL, icon = "no_such_icon", age = 3 },
+                    "not an item",
+                    { id = "b_1", title = "bad id" },
+                    { id = "a_1", title = "" },
+                    { id = "a_x", title = "bad digits" },
+                    { id = too_long_id, title = "too long id" },
+                    { id = "a_3", title = "Ba", where = "deck", icon = "robot", age = "1 phút" },
+                    { id = "a_4", title = "Bốn", where = "deck", icon = "app", age = "2 phút" },
+                },
+            },
+            working = { count = 999, items = {} },
+            done = {
+                count = 1000,
+                items = {
+                    { id = "a_1", title = "Một" },
+                    { id = "a_2", title = "Hai" },
+                    { id = "a_3", title = "Ba" },
+                    { id = "a_4", title = "Bốn" },
+                },
+            },
+        },
+    }, NULL)
+    for _, key in ipairs({ "waiting", "working", "done" }) do
+        check(type(full.agents[key]) == "table" and type(full.agents[key].items) == "table",
+            "agents group present " .. key)
+    end
+    check(full.agents.waiting.count == 2 and #full.agents.waiting.items == 3,
+        "agents count and cap at three")
+    check(full.agents.waiting.items[1].id == "a_123"
+        and full.agents.waiting.items[1].where == "webmail · Mac"
+        and full.agents.waiting.items[1].icon == "claude"
+        and full.agents.waiting.items[1].age == "4 phút", "valid agent item kept")
+    check(full.agents.waiting.items[2].id == "a_7"
+        and full.agents.waiting.items[2].where == ""
+        and full.agents.waiting.items[2].age == ""
+        and full.agents.waiting.items[2].icon == "robot", "bad item fields cleaned")
+    check(full.agents.waiting.items[3].id == "a_3", "fourth valid item kept in order")
+    check(full.agents.working.count == 999 and #full.agents.working.items == 0,
+        "count 999 kept")
+    check(full.agents.done.count == 4 and #full.agents.done.items == 3
+        and full.agents.done.items[3].id == "a_3", "out-of-range count falls back to valid items")
+    check(pure.text_value(full, "agents_note") == "CN, 27/12", "agents_note shows date_short")
+    check(pure.text_value(full, "waiting_count") == "2"
+        and pure.text_value(full, "working_count") == "999"
+        and pure.text_value(full, "done_count") == "4", "agent counts as text")
+    check(pure.text_value(full, "waiting_empty") == ""
+        and pure.text_value(full, "working_empty") == "Không có"
+        and pure.text_value(full, "done_empty") == "", "agent empty labels")
+
+    local fallback = pure.normalize_state({
+        agents = {
+            waiting = { count = 2.5, items = {
+                { id = "a_1", title = "Một" },
+                { id = "a_2", title = "Hai" },
+            } },
+            working = { count = -1, items = {
+                { id = "a_1", title = "Một" },
+                "bad",
+                { id = "a_2", title = "Hai" },
+            } },
+            done = { count = "5", items = {} },
+        },
+    }, NULL)
+    check(fallback.agents.waiting.count == 2, "fractional count falls back")
+    check(fallback.agents.working.count == 2, "negative count falls back to valid items")
+    check(fallback.agents.done.count == 0, "non-number count falls back to zero")
+    check(pure.text_value(fallback, "agents_note") == "—", "agents_note without date_short uses dash")
+
+    local minimal = pure.normalize_state({ agents = { waiting = { count = 0, items = {} } } }, NULL)
+    check(minimal.agents.working.count == 0 and #minimal.agents.working.items == 0
+        and minimal.agents.done.count == 0 and #minimal.agents.done.items == 0,
+        "missing groups become empty groups")
+    check(pure.text_value(minimal, "waiting_empty") == "Không có", "empty group text")
+    local empty_agents = pure.normalize_state({ agents = {} }, NULL)
+    check(empty_agents.agents ~= nil and empty_agents.agents.waiting.count == 0
+        and #empty_agents.agents.waiting.items == 0, "empty agents table is valid")
+    check(pure.text_value(empty_agents, "waiting_count") == "0", "empty agents count zero text")
+    local no_group = pure.normalize_state({ agents = { waiting = NULL, working = "bad", done = 5 } }, NULL)
+    check(no_group.agents.waiting.count == 0 and #no_group.agents.waiting.items == 0
+        and no_group.agents.working.count == 0 and no_group.agents.done.count == 0,
+        "null/non-table groups cleaned defensively")
+
+    local long_id_item = pure.normalize_state({ agents = { waiting = { items = {
+        { id = too_long_id, title = "too long" },
+        { id = "a_" .. string.rep("9", 30), title = "exactly 32" },
+    } } } }, NULL).agents.waiting
+    check(#long_id_item.items == 1 and #long_id_item.items[1].id == 32
+        and long_id_item.count == 1, "agent id length boundary")
+
+    local card_rect = pure.item_rect({ type = "card", group = "waiting", index = 1,
+        x = 10, y = 20, w = 100, h = 50 })
+    check(rects_equal(card_rect, { x = 10, y = 20, w = 100, h = 50 }), "card item rect")
+
+    check(Layouts.slots.agents == 0, "agents layout has zero button slots")
+    check(#Layouts.default_set("agents") == 0, "agents default set is empty")
+    local many = {}
+    for i = 1, 4 do many[i] = { id = "many_" .. i, label = "M" .. i, icon = "app" } end
+    local cleaned_agents = pure.clean_buttons(many, NULL, "agents")
+    check(type(cleaned_agents) == "table" and #cleaned_agents == 0,
+        "clean_buttons caps agents at zero slots")
+    check(pure.clean_buttons(nil, NULL, "agents") == nil, "clean_buttons nil stays nil for agents")
+    local sets_agents = pure.clean_button_sets({ agents = many }, NULL)
+    check(type(sets_agents.agents) == "table" and #sets_agents.agents == 0,
+        "clean_button_sets cleans agents list to empty")
+    local normalized_agents_list = pure.normalize_state({ layouts = { agents = many } }, NULL)
+    check(type(normalized_agents_list.layouts.agents) == "table"
+        and #normalized_agents_list.layouts.agents == 0, "normalize_state cleans agents layout list")
+    local saved = { values = {}, readSetting = function(self, k) return self.values[k] end,
+        saveSetting = function(self, k, v) self.values[k] = v end }
+    check(pure.save_button_sets_setting(saved, { agents = many }) == true, "saving agents set succeeds")
+    check(type(saved.values.kindledeck_button_sets.agents) == "table"
+        and #saved.values.kindledeck_button_sets.agents == 0, "saved agents set is empty")
+    local from_cache = pure.button_sets_from_settings({ readSetting = function(_, k)
+        if k == "kindledeck_button_sets" then return { agents = many } end
+    end })
+    check(type(from_cache.agents) == "table" and #from_cache.agents == 0,
+        "cache agents list cleaned to empty (not corrupt)")
+    local resolved_agents = pure.resolve_button_sets({ agents = many })
+    check(type(resolved_agents.agents) == "table" and #resolved_agents.agents == 0,
+        "resolve_button_sets forces zero-slot agents list empty")
+    resolved_agents = pure.resolve_button_sets(nil)
+    for _, key in ipairs(Layouts.order) do
+        if key == "agents" then
+            check(#resolved_agents.agents == 0, "resolved agents defaults empty")
+        else
+            check(#resolved_agents[key] == Layouts.slots[key], "resolved other defaults unchanged " .. key)
+        end
+    end
+end
 
 -- Settings helpers: landscape and layout.
 check(pure.layout_from_settings(nil) == "combined", "nil settings default layout")
@@ -2492,6 +2661,495 @@ for _, bad in ipairs({ "no_such_layout", rapidjson_stub.null }) do
 end
 slp:onCloseWidget()
 check(active_task_count() == 0, "show_layout view close stops timer")
+end
+
+-- ---------------------------------------------------------------------------
+-- Agents layout: cards in both orientations, partial updates, no rebuild, taps.
+-- ---------------------------------------------------------------------------
+do
+local function open_agents(landscape)
+    reset_settings()
+    reset_ui()
+    reset_screen(0)
+    settings_state.values["kindledeck_layout"] = "agents"
+    settings_state.values["kindledeck_landscape"] = landscape == true
+    local p = plugin:extend({ path = dir .. "no-such-plugin-dir" })
+    p:showDeck()
+    local v = p.view
+    v.conn_text = "Đã kết nối"
+    v.action_error = nil
+    v:applyFooter()
+    return p, v
+end
+local function card_entry(view, group, index)
+    return find_entry(view, function(item)
+        return item.type == "card" and item.group == group and item.index == index
+    end)
+end
+local function agent_state(raw)
+    return pure.normalize_state(raw, NULL)
+end
+local function sample_raw(date_short, title)
+    return {
+        time = "09:41", date = "Chủ Nhật, 27/12", date_short = date_short or "CN, 27/12",
+        agents = {
+            waiting = {
+                count = 2,
+                items = {
+                    { id = "a_123", title = title or "Alpha beta gamma delta",
+                        where = "webmail · Mac", icon = "claude", age = "4 phút" },
+                    { id = "a_7", title = "One", icon = "no_such_icon" },
+                },
+            },
+            working = {
+                count = 1,
+                items = {
+                    { id = "a_9", title = "Build", where = "code · PC", icon = "terminal", age = "2 phút" },
+                },
+            },
+            done = { count = 0, items = {} },
+        },
+    }
+end
+
+-- Drawing both orientations, empty cards, pressed inversion and widget freeing.
+for _, landscape in ipairs({ true, false }) do
+    local p, v = open_agents(landscape)
+    v:applyState(agent_state(sample_raw()))
+    local cards = 0
+    for _, entry in ipairs(v.paint_items) do
+        if entry.kind == "card" then cards = cards + 1 end
+    end
+    check(cards == (landscape and 9 or 6), "agents card count " .. tostring(landscape))
+    local e1 = card_entry(v, "waiting", 1)
+    check(e1 and e1.current_agent and e1.current_agent.id == "a_123", "first agent on first card")
+    check(e1.item.w == (landscape and 244 or 270) and e1.item.h == (landscape and 132 or 160),
+        "agent card geometry " .. tostring(landscape))
+    check(e1.icon_widget and e1.icon_widget.width == 28 and e1.icon_widget.height == 28
+        and e1.icon_widget.file:find("icons/claude.svg", 1, true) ~= nil, "agent card icon 28")
+    check(e1.age_widget and e1.age_widget.text == "4 phút" and e1.age_widget.face == 16,
+        "agent card age widget size 16")
+    check(e1.title1_widget and e1.title1_widget.text == "Alpha beta"
+        and e1.title1_widget.face == 19 and e1.title1_widget.max_width == e1.item.w - 24,
+        "title first line wraps between words")
+    check(e1.title2_widget and e1.title2_widget.text == "gamma delta"
+        and e1.title2_widget.face == 19 and e1.title2_widget.max_width == e1.item.w - 24,
+        "title second line bounded")
+    check(e1.where_widget and e1.where_widget.text == "webmail · Mac"
+        and e1.where_widget.face == 15 and e1.where_widget.max_width == e1.item.w - 24,
+        "agent card where widget")
+
+    local canvas = new_canvas()
+    v:paintTo(canvas, 0, 0)
+    local ix, iy = e1.item.x, e1.item.y
+    check(find_op(canvas, function(op)
+        return op.kind == "rect" and op.x == ix and op.y == iy
+            and op.w == e1.item.w and op.h == e1.item.h and op.color == 255
+    end) ~= nil, "card white fill")
+    check(find_op(canvas, function(op)
+        return op.kind == "border" and op.x == ix and op.y == iy
+            and op.w == e1.item.w and op.h == e1.item.h and op.bw == 2 and op.color == 0
+    end) ~= nil, "card 2px black border")
+    check(find_op(canvas, function(op)
+        return op.kind == "image" and op.widget == e1.icon_widget
+            and op.x == ix + 12 and op.y == iy + 12
+    end) ~= nil, "card icon at x+12 y+12")
+    check(find_op(canvas, function(op)
+        return op.kind == "text" and op.widget == e1.age_widget
+            and op.x == ix + e1.item.w - 12 - e1.age_widget:getWidth()
+            and op.y == iy + 34
+    end) ~= nil, "card age right aligned baseline y+34")
+    check(find_op(canvas, function(op)
+        return op.kind == "text" and op.widget == e1.title1_widget
+            and op.x == ix + 12 and op.y == iy + 68
+    end) ~= nil, "title line 1 baseline y+68")
+    check(find_op(canvas, function(op)
+        return op.kind == "text" and op.widget == e1.title2_widget
+            and op.x == ix + 12 and op.y == iy + 93
+    end) ~= nil, "title line 2 baseline y+93")
+    check(find_op(canvas, function(op)
+        return op.kind == "text" and op.widget == e1.where_widget
+            and op.x == ix + 12 and op.y == iy + e1.item.h - 13
+    end) ~= nil, "where baseline y+h-13")
+
+    local e2 = card_entry(v, "waiting", 2)
+    check(e2.current_agent.id == "a_7" and e2.current_agent.icon == "robot"
+        and e2.icon_widget.file:find("icons/robot.svg", 1, true) ~= nil,
+        "unknown agent icon falls back to robot")
+    check(e2.age_widget == nil and e2.where_widget == nil and e2.title2_widget == nil,
+        "empty where/age draw no widgets")
+    local empty_card
+    if landscape then
+        empty_card = card_entry(v, "waiting", 3)
+    else
+        empty_card = card_entry(v, "done", 1)
+    end
+    check(empty_card.current_agent == nil and empty_card.icon_widget == nil
+        and empty_card.title1_widget == nil and empty_card.title2_widget == nil
+        and empty_card.age_widget == nil and empty_card.where_widget == nil,
+        "empty card has no widgets")
+    local empty_canvas = new_canvas()
+    v:paintTo(empty_canvas, 0, 0)
+    check(find_op(empty_canvas, function(op)
+        return op.kind == "border" and op.x == empty_card.item.x and op.y == empty_card.item.y
+    end) == nil, "empty card draws nothing")
+
+    e1.pressed = true
+    local pressed_canvas = new_canvas()
+    v:paintTo(pressed_canvas, 0, 0)
+    check(find_op(pressed_canvas, function(op)
+        return op.kind == "invert" and op.x == e1.item.x and op.y == e1.item.y
+            and op.w == e1.item.w and op.h == e1.item.h
+    end) ~= nil, "pressed card inverts")
+    e1.pressed = false
+
+    local widgets_before_close = all_widgets(v)
+    check(#widgets_before_close > 0, "agents view has widgets")
+    p:onCloseWidget()
+    for i, widget in ipairs(widgets_before_close) do
+        check(widget.freed == true, "agents card widget freed on close " .. i)
+    end
+end
+
+-- Card partial region, two-line and single-word ellipsis, no rebuild.
+do
+    local p, v = open_agents(true)
+    local s1 = agent_state(sample_raw())
+    v:applyState(s1)
+    v.conn_text = "Đã kết nối"
+    v.action_error = nil
+    v:applyFooter()
+    check(v:applyState(s1) == nil, "identical agents state returns nil region")
+    local e1 = card_entry(v, "waiting", 1)
+    local e2 = card_entry(v, "waiting", 2)
+    local e2_title = e2.title1_widget
+    local e2_icon = e2.icon_widget
+    local old_title1, old_title2, old_age, old_icon = e1.title1_widget, e1.title2_widget,
+        e1.age_widget, e1.icon_widget
+    local children_before = collect_children(v)
+    local entries_before = {}
+    for i, entry in ipairs(v.paint_items) do entries_before[i] = entry end
+    local changed_raw = sample_raw("CN, 27/12", "Changed")
+    local s2 = agent_state(changed_raw)
+    local region = v:applyState(s2)
+    check(rects_equal(region, pure.item_rect(e1.item)),
+        "only changed card rectangle returned")
+    check(old_title1.freed == true and old_title2.freed == true
+        and old_age.freed == true and old_icon.freed == true,
+        "changed card old widgets freed")
+    check(e1.icon_widget ~= old_icon and e1.age_widget ~= old_age
+        and e1.title1_widget ~= old_title1 and e1.title1_widget.text == "Changed"
+        and e1.title2_widget == nil, "changed card rebuilt")
+    check(e2.title1_widget == e2_title and e2.icon_widget == e2_icon
+        and e2_title.freed == false, "unchanged card widgets kept")
+    local children_after = collect_children(v)
+    check(#children_after == #children_before, "card update does not rebuild children")
+    for i, child in ipairs(children_before) do
+        check(children_after[i] == child, "card update keeps tap zone " .. i)
+    end
+    for i, entry in ipairs(entries_before) do
+        check(v.paint_items[i] == entry, "card update keeps paint entry " .. i)
+    end
+
+    local long_title = "Supercalifragilisticexpialidocious"
+    local single = v:applyState(agent_state(sample_raw("CN, 27/12", long_title)))
+    check(rects_equal(single, pure.item_rect(e1.item)), "single-word change region")
+    check(e1.title1_widget.text == long_title
+        and e1.title1_widget.max_width == e1.item.w - 24
+        and e1.title2_widget == nil, "single word wider than line keeps normal ellipsis bound")
+
+    local many_words = "Alpha beta gamma delta epsilon zeta"
+    local wrapped = v:applyState(agent_state(sample_raw("CN, 27/12", many_words)))
+    check(rects_equal(wrapped, pure.item_rect(e1.item)), "long title change region")
+    check(e1.title1_widget.text == "Alpha beta"
+        and e1.title2_widget and e1.title2_widget.text == "gamma delta epsilon zeta"
+        and e1.title2_widget.max_width == e1.item.w - 24,
+        "title limited to two lines and second line bounded")
+    p:onCloseWidget()
+end
+
+-- Poll: unchanged agents repaint nothing; changed agents partial, no rebuild.
+do
+    local p, v = open_agents(true)
+    attach_config(p, v)
+    v:onShow()
+    local base_raw = sample_raw("CN, 27/12")
+    local base = agent_state(base_raw)
+    v:applyState(base)
+    v:applyFooter()
+    local e1 = card_entry(v, "waiting", 1)
+    local e2 = card_entry(v, "waiting", 2)
+    local e2_title = e2.title1_widget
+    http_stub.PROXY = SAVED_PROXY
+    http_stub.mode = "success"
+    http_stub.response_code = 200
+    http_stub.response_body = '{"ok":true}'
+    rapidjson_stub.decoded = sample_raw("CN, 27/12")
+    ui_state.set_dirty_calls = {}
+    ui_state.repaint_calls = 0
+    local partial_before = v.partial_count
+    http_stub.requests = {}
+    v:poll()
+    check(#http_stub.requests == 1, "unchanged agents poll GET once")
+    check(#ui_state.set_dirty_calls == 0 and ui_state.repaint_calls == 0,
+        "unchanged agents answer repaints nothing")
+    check(v.partial_count == partial_before, "unchanged agents keeps partial counter")
+
+    rapidjson_stub.decoded = sample_raw("CN, 27/12", "Polled")
+    ui_state.set_dirty_calls = {}
+    ui_state.repaint_calls = 0
+    http_stub.requests = {}
+    local children_before = collect_children(v)
+    local entries_before = {}
+    for i, entry in ipairs(v.paint_items) do entries_before[i] = entry end
+    v:poll()
+    check(#http_stub.requests == 1, "changed agents poll GET once")
+    check(http_stub.requests[1].url == "http://192.168.1.10:8770/state?layout=agents",
+        "agents poll asks current layout")
+    check(#ui_state.set_dirty_calls == 1 and ui_state.repaint_calls == 1,
+        "changed agents repaints once")
+    check(ui_state.set_dirty_calls[1].mode == "partial", "changed agents uses partial refresh")
+    check(rects_equal(ui_state.set_dirty_calls[1].region, pure.item_rect(e1.item)),
+        "changed agents dirty region is changed card")
+    check(v.partial_count == partial_before + 1, "agents partial counter increments")
+    local children_after = collect_children(v)
+    check(#children_after == #children_before, "agents change does not rebuild children")
+    for i, child in ipairs(children_before) do
+        check(children_after[i] == child, "agents change keeps tap zone " .. i)
+    end
+    for i, entry in ipairs(entries_before) do
+        check(v.paint_items[i] == entry, "agents change keeps paint entry " .. i)
+    end
+    check(e1.title1_widget.text == "Polled" and e2.title1_widget == e2_title
+        and e2_title.freed == false, "only the changed agent card updates")
+    p:onCloseWidget()
+end
+
+-- Card taps: id read at tap time, empty card no-op, errors, busy, freeing.
+do
+    local p, v = open_agents(true)
+    attach_config(p, v)
+    local raw1 = {
+        time = "09:41", date_short = "CN, 27/12",
+        agents = {
+            waiting = { count = 1, items = {
+                { id = "a_1", title = "First", where = "webmail · Mac", icon = "claude", age = "1 phút" },
+            } },
+            working = { count = 1, items = {
+                { id = "a_99", title = "Build", icon = "terminal", age = "3 phút" },
+            } },
+            done = { count = 0, items = {} },
+        },
+    }
+    v:applyState(agent_state(raw1))
+    local e1 = card_entry(v, "waiting", 1)
+    local zone = e1.tap_widget
+    check(zone ~= nil, "agent card has tap zone")
+    http_stub.PROXY = SAVED_PROXY
+    http_stub.mode = "success"
+    http_stub.response_code = 200
+    http_stub.response_body = '{"ok":true}'
+    rapidjson_stub.decoded = { ok = true }
+    http_stub.requests = {}
+    local original_post = p.postAction
+    local observed = {}
+    p.postAction = function(self_plugin, id)
+        observed[#observed + 1] = { id = id, pressed = e1.pressed }
+        local pressed_canvas = new_canvas()
+        v:paintTo(pressed_canvas, 0, 0)
+        observed[#observed].inverted = find_op(pressed_canvas, function(op)
+            return op.kind == "invert" and op.x == e1.item.x and op.y == e1.item.y
+                and op.w == e1.item.w and op.h == e1.item.h
+        end) ~= nil
+        return original_post(self_plugin, id)
+    end
+    check(zone:onTap() == true, "card tap returns true")
+    check(#http_stub.requests == 1, "card tap sends one POST")
+    check(http_stub.requests[1].method == "POST"
+        and http_stub.requests[1].url == "http://192.168.1.10:8770/action"
+        and http_stub.requests[1].body == '{"id":"a_1"}', "card tap POST body")
+    check(#observed == 1 and observed[1].id == "a_1" and observed[1].pressed == true
+        and observed[1].inverted == true, "card inverts while pressed")
+    check(e1.pressed == false and v.action_error == nil, "card pressed cleared after POST")
+
+    local raw2 = {
+        time = "09:41", date_short = "CN, 27/12",
+        agents = {
+            waiting = { count = 1, items = {
+                { id = "a_2", title = "Second", where = "webmail · Mac", icon = "claude", age = "2 phút" },
+            } },
+            working = { count = 1, items = {
+                { id = "a_99", title = "Build", icon = "terminal", age = "3 phút" },
+            } },
+            done = { count = 0, items = {} },
+        },
+    }
+    v:applyState(agent_state(raw2))
+    check(card_entry(v, "waiting", 1).tap_widget == zone, "card tap zone survives update")
+    http_stub.requests = {}
+    observed = {}
+    check(zone:onTap() == true, "card tap after update returns true")
+    check(#http_stub.requests == 1 and http_stub.requests[1].body == '{"id":"a_2"}',
+        "card tap reads id at tap time")
+    check(#observed == 1 and observed[1].id == "a_2", "observed updated agent id")
+
+    -- Empty card does nothing.
+    local empty_entry = card_entry(v, "waiting", 2)
+    check(empty_entry.current_agent == nil, "second waiting card is empty")
+    http_stub.requests = {}
+    ui_state.set_dirty_calls = {}
+    ui_state.repaint_calls = 0
+    local empty_partial = v.partial_count
+    check(empty_entry.tap_widget:onTap() == true, "empty card tap returns true")
+    check(#http_stub.requests == 0, "empty card sends no POST")
+    check(#ui_state.set_dirty_calls == 0 and ui_state.repaint_calls == 0
+        and v.partial_count == empty_partial, "empty card tap does nothing")
+    check(empty_entry.pressed == false, "empty card stays unpressed")
+
+    -- Removing the agent makes the same card empty and its widgets freed.
+    local old_card_widgets = { e1.icon_widget, e1.age_widget, e1.title1_widget, e1.where_widget }
+    local raw3 = {
+        time = "09:41", date_short = "CN, 27/12",
+        agents = {
+            waiting = { count = 0, items = {} },
+            working = { count = 1, items = {
+                { id = "a_99", title = "Build", icon = "terminal", age = "3 phút" },
+            } },
+            done = { count = 0, items = {} },
+        },
+    }
+    v:applyState(agent_state(raw3))
+    check(e1.current_agent == nil and e1.title1_widget == nil and e1.icon_widget == nil,
+        "removed agent clears card widgets")
+    for i, widget in ipairs(old_card_widgets) do
+        check(widget.freed == true, "removed card widget freed " .. i)
+    end
+    http_stub.requests = {}
+    check(zone:onTap() == true, "tap on card emptied by update returns true")
+    check(#http_stub.requests == 0, "card emptied by update sends no POST")
+
+    -- Error path matches buttons; busy guard sends nothing.
+    v:applyState(agent_state(raw2))
+    http_stub.mode = "error"
+    http_stub.requests = {}
+    check(card_entry(v, "waiting", 1).tap_widget:onTap() == true, "failing card tap returns true")
+    check(#http_stub.requests == 1, "failing card tap sends one POST")
+    check(v.action_error == "Không kết nối được" and v.conn_text == "Mất kết nối",
+        "card tap error handled as button")
+    http_stub.mode = "success"
+    rapidjson_stub.decoded = { ok = true }
+    http_stub.requests = {}
+    v.busy = true
+    ui_state.set_dirty_calls = {}
+    ui_state.repaint_calls = 0
+    check(card_entry(v, "waiting", 1).tap_widget:onTap() == true, "busy card tap swallowed")
+    check(#http_stub.requests == 0, "busy card sends no POST")
+    check(#ui_state.set_dirty_calls == 0 and ui_state.repaint_calls == 0,
+        "busy card does not repaint")
+    v.busy = false
+    p.postAction = original_post
+    p:onCloseWidget()
+end
+
+-- 0-slot agents button sets: server/cache lists stay empty and never rebuild.
+do
+    reset_settings()
+    reset_ui()
+    reset_screen(0)
+    settings_state.values["kindledeck_layout"] = "agents"
+    settings_state.values["kindledeck_button_sets"] = {
+        agents = { { id = "ignored_btn", label = "Không dùng", icon = "bell" } },
+        deck = { { id = "deck_btn", label = "Deck", icon = "bell" } },
+    }
+    local p = plugin:extend({ path = dir .. "no-such-plugin-dir" })
+    p:showDeck()
+    local v = p.view
+    check(type(v.button_sets.agents) == "table" and #v.button_sets.agents == 0,
+        "agents cache list cleaned to empty on open")
+    local deck_buttons = 0
+    for _, entry in ipairs(v.paint_items or {}) do
+        if entry.kind == "button" and entry.item.id == "ignored_btn" then
+            deck_buttons = deck_buttons + 1
+        end
+    end
+    check(deck_buttons == 0, "agents paints no configured buttons")
+    local rotate_zone = find_tap(v, "rotate")
+    local close_zone = find_tap(v, "close")
+    check(rotate_zone ~= nil and close_zone ~= nil, "agents keeps corner controls")
+    attach_config(p, v)
+    v:onShow()
+    local base = agent_state(sample_raw())
+    v:applyState(base)
+    v:applyFooter()
+    http_stub.PROXY = SAVED_PROXY
+    http_stub.mode = "success"
+    http_stub.response_code = 200
+    http_stub.response_body = '{"ok":true}'
+    rapidjson_stub.decoded = {
+        time = "09:41", date = "Chủ Nhật, 27/12", date_short = "CN, 27/12",
+        agents = sample_raw().agents,
+        layouts = {
+            agents = { { id = "server_btn", label = "Không dùng", icon = "bell" } },
+            deck = { { id = "deck_btn", label = "Deck", icon = "bell" } },
+        },
+    }
+    http_stub.requests = {}
+    ui_state.set_dirty_calls = {}
+    ui_state.repaint_calls = 0
+    local children_before = collect_children(v)
+    v:poll()
+    check(#http_stub.requests == 1, "agents list poll GET once")
+    check(#ui_state.set_dirty_calls == 0 and ui_state.repaint_calls == 0,
+        "agents button list change cleans to empty and repaints nothing")
+    check(type(v.button_sets.agents) == "table" and #v.button_sets.agents == 0,
+        "agents server list stored empty")
+    local children_after = collect_children(v)
+    check(#children_after == #children_before, "agents 0-slot list does not rebuild")
+    for i, child in ipairs(children_before) do
+        check(children_after[i] == child, "agents 0-slot keeps child " .. i)
+    end
+    p:onCloseWidget()
+end
+
+-- Menu with seven layouts including Bảng agent.
+do
+    reset_settings()
+    reset_ui()
+    reset_screen(0)
+    settings_state.values["kindledeck_layout"] = "music"
+    local mp = plugin:extend({ path = dir .. "no-such-plugin-dir" })
+    mp:showDeck()
+    local mv = mp.view
+    attach_config(mp, mv)
+    mv:onShow()
+    check(#Layouts.order == 7, "seven layouts in order")
+    check(Layouts.order[7] == "agents" and Layouts.names.agents == "Bảng agent",
+        "agents is the seventh layout")
+    check(find_tap(mv, "menu"):onTap() == true, "menu opens on agents test")
+    local dialog = ui_state.shown_dialog
+    check(dialog ~= nil and #dialog.buttons == #Layouts.order + 1,
+        "menu has seven layout rows plus action row")
+    local agents_callback = nil
+    for i, key in ipairs(Layouts.order) do
+        if key == "agents" then
+            check(dialog.buttons[i][1].text == "Bảng agent", "agents row label")
+            agents_callback = dialog.buttons[i][1].callback
+        end
+    end
+    check(agents_callback ~= nil, "agents menu callback exists")
+    ui_state.set_dirty_calls = {}
+    ui_state.repaint_calls = 0
+    agents_callback()
+    check(mv.layout_key == "agents" and settings_state.values["kindledeck_layout"] == "agents",
+        "menu switches to agents and saves")
+    check(#ui_state.set_dirty_calls == 1 and ui_state.set_dirty_calls[1].mode == "full"
+        and ui_state.repaint_calls == 1, "menu switch to agents full refresh once")
+    check(card_entry(mv, "waiting", 1) ~= nil, "agents layout cards painted after menu switch")
+    check(#(mv.button_sets.agents or Layouts.default_set("agents")) == 0,
+        "agents layout has an empty button set")
+    mp:onCloseWidget()
+end
+
 end
 
 print("kindledeck logic: all tests passed")

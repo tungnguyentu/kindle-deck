@@ -136,7 +136,9 @@ function PURE.clean_buttons(raw, null_sentinel, layout_key)
     if is_null(raw, null_sentinel) or type(raw) ~= "table" then return nil end
     local cleaned = {}
     local seen = {}
-    local limit = (layout_key and Layouts.slots[layout_key]) or Layouts.max_buttons or 10
+    local limit = layout_key and Layouts.slots[layout_key]
+    if limit == nil then limit = Layouts.max_buttons or 10 end
+    if limit <= 0 then return cleaned end
     for i, item in ipairs(raw) do
         if i > limit then break end
         if type(item) == "table" then
@@ -192,7 +194,7 @@ function PURE.button_sets_from_settings(settings)
     -- A non-empty cache list that keeps nothing is corrupt: use the defaults for it.
     for key, list in pairs(cleaned) do
         local original = raw[key]
-        if #list == 0 and type(original) == "table" and next(original) ~= nil then
+        if Layouts.slots[key] ~= 0 and #list == 0 and type(original) == "table" and next(original) ~= nil then
             cleaned[key] = nil
         end
     end
@@ -217,9 +219,65 @@ end
 function PURE.resolve_button_sets(sets)
     local resolved = {}
     for _, key in ipairs(Layouts.order) do
-        resolved[key] = (type(sets) == "table" and sets[key]) or Layouts.default_set(key)
+        if Layouts.slots[key] == 0 then
+            resolved[key] = {}
+        else
+            resolved[key] = (type(sets) == "table" and sets[key]) or Layouts.default_set(key)
+        end
     end
     return resolved
+end
+
+local AGENT_GROUPS = { "waiting", "working", "done" }
+
+local function clean_agent_item(item)
+    if type(item) ~= "table" then return nil end
+    local id, title = item.id, item.title
+    if type(id) ~= "string" or #id > 32 or not id:match("^a_%d+$") then return nil end
+    if type(title) ~= "string" or #title == 0 then return nil end
+    local icon = item.icon
+    if type(icon) ~= "string" or not valid_icon_name(icon) then icon = "robot" end
+    return {
+        id = id,
+        title = title,
+        where = type(item.where) == "string" and item.where or "",
+        icon = icon,
+        age = type(item.age) == "string" and item.age or "",
+    }
+end
+
+local function clean_agent_group(raw_group, null_sentinel)
+    local items = {}
+    local count = nil
+    if not is_null(raw_group, null_sentinel) and type(raw_group) == "table" then
+        local raw_items = raw_group.items
+        if not is_null(raw_items, null_sentinel) and type(raw_items) == "table" then
+            for _, raw_item in ipairs(raw_items) do
+                local item = clean_agent_item(raw_item)
+                if item then items[#items + 1] = item end
+            end
+        end
+        local raw_count = raw_group.count
+        if not is_null(raw_count, null_sentinel) and type(raw_count) == "number"
+            and raw_count == raw_count and raw_count ~= math.huge and raw_count ~= -math.huge
+            and raw_count == math.floor(raw_count) and raw_count >= 0 and raw_count <= 999 then
+            count = math.floor(raw_count)
+        end
+    end
+    local total = #items
+    if count == nil then count = total end
+    local kept = {}
+    for i = 1, math.min(3, total) do kept[i] = items[i] end
+    return { count = count, items = kept }
+end
+
+local function clean_agents(raw_agents, null_sentinel)
+    if is_null(raw_agents, null_sentinel) or type(raw_agents) ~= "table" then return nil end
+    local agents = {}
+    for _, key in ipairs(AGENT_GROUPS) do
+        agents[key] = clean_agent_group(raw_agents[key], null_sentinel)
+    end
+    return agents
 end
 
 function PURE.normalize_state(raw, null_sentinel)
@@ -273,6 +331,8 @@ function PURE.normalize_state(raw, null_sentinel)
     if show_layout and Layouts.names[show_layout] ~= nil then
         state.show_layout = show_layout
     end
+    state.agents = clean_agents(raw.agents, null_sentinel)
+    if next(raw) ~= nil then state.answered = true end
     return state
 end
 
@@ -414,8 +474,33 @@ function PURE.text_value(state, key, footer_text)
         return PURE.media_artist(state.media)
     elseif key == "media_line" then
         return PURE.media_line(state.media)
+    elseif key == "agents_note" then
+        if type(state.agents) == "table" then
+            return PURE.format_date(state.date_short)
+        end
+        if state.answered == true or next(state) ~= nil then
+            return "Chưa đọc được Tern"
+        end
+        return ""
     end
     if type(key) == "string" then
+        for _, group in ipairs(AGENT_GROUPS) do
+            if key == group .. "_count" then
+                if type(state.agents) ~= "table" then return "" end
+                local entry = state.agents[group]
+                if type(entry) == "table" and type(entry.count) == "number" then
+                    return tostring(entry.count)
+                end
+                return "0"
+            elseif key == group .. "_empty" then
+                if type(state.agents) ~= "table" then return "" end
+                local entry = state.agents[group]
+                if type(entry) ~= "table" or type(entry.items) ~= "table" or #entry.items == 0 then
+                    return "Không có"
+                end
+                return ""
+            end
+        end
         local n = key:match("^day([1-3])$")
         if n then
             local day = PURE.forecast_day(state, tonumber(n))
@@ -467,7 +552,7 @@ function PURE.item_rect(item)
     elseif kind == "icon" then
         local size = item.size or 0
         return { x = item.x, y = item.y, w = size, h = size }
-    elseif kind == "rect" or kind == "border" or kind == "bar" or kind == "button" then
+    elseif kind == "rect" or kind == "border" or kind == "bar" or kind == "button" or kind == "card" then
         return { x = item.x, y = item.y, w = item.w, h = item.h }
     end
     return nil
@@ -626,6 +711,31 @@ local function button_label_max_width(item, has_icon)
     return math.max(1, w - 12)
 end
 
+local CARD_WIDGET_FIELDS = { "icon_widget", "age_widget", "title1_widget", "title2_widget", "where_widget" }
+local RELEASE_WIDGET_FIELDS = {
+    "text_widget", "label_widget", "icon_widget",
+    "age_widget", "title1_widget", "title2_widget", "where_widget",
+}
+
+local function normalize_card_agent(agent)
+    if type(agent) ~= "table" then return nil end
+    local icon = agent.icon
+    if type(icon) ~= "string" or not valid_icon_name(icon) then icon = "robot" end
+    return {
+        id = type(agent.id) == "string" and agent.id or "",
+        title = type(agent.title) == "string" and agent.title or "",
+        where = type(agent.where) == "string" and agent.where or "",
+        icon = icon,
+        age = type(agent.age) == "string" and agent.age or "",
+    }
+end
+
+local function same_card_agent(a, b)
+    if a == nil or b == nil then return a == b end
+    return a.id == b.id and a.title == b.title and a.where == b.where
+        and a.icon == b.icon and a.age == b.age
+end
+
 local KindleDeckView = InputContainer:extend{
     name = "kindledeck_view",
     covers_fullscreen = true,
@@ -752,6 +862,88 @@ function KindleDeckView:setEntryIcon(entry, name)
     end
 end
 
+function KindleDeckView:cardAgent(group, index)
+    local state = self.state
+    local agents = type(state) == "table" and state.agents or nil
+    if type(agents) ~= "table" then return nil end
+    local entry = agents[group]
+    if type(entry) ~= "table" or type(entry.items) ~= "table" then return nil end
+    return entry.items[index]
+end
+
+function KindleDeckView:freeCardWidgets(entry)
+    for _, field in ipairs(CARD_WIDGET_FIELDS) do
+        local widget = entry[field]
+        if widget then
+            pcall(widget.free, widget)
+            entry[field] = nil
+        end
+    end
+end
+
+function KindleDeckView:measureCardText(text, size)
+    local widget = new_text(text, size, nil, Blitbuffer.COLOR_BLACK)
+    local ok, width = pcall(function() return widget:getWidth() end)
+    pcall(widget.free, widget)
+    if ok and type(width) == "number" then return width end
+    return 0
+end
+
+function KindleDeckView:wrapCardTitle(title, max_width)
+    local words = {}
+    for word in title:gmatch("%S+") do words[#words + 1] = word end
+    if #words == 0 then return "", nil end
+    local first = words[1]
+    local rest_index = 2
+    if self:measureCardText(first, 19) <= max_width then
+        for i = 2, #words do
+            local candidate = first .. " " .. words[i]
+            if self:measureCardText(candidate, 19) <= max_width then
+                first = candidate
+                rest_index = i + 1
+            else
+                break
+            end
+        end
+    end
+    local second = nil
+    if rest_index <= #words then
+        local parts = {}
+        for i = rest_index, #words do parts[#parts + 1] = words[i] end
+        second = table.concat(parts, " ")
+    end
+    return first, second
+end
+
+function KindleDeckView:buildCardWidgets(entry, agent)
+    local item = entry.item
+    local max_width = math.max(1, item.w - 24)
+    entry.icon_widget = self:makeIconWidget(agent.icon, 28)
+    if agent.age ~= "" then
+        entry.age_widget = new_text(agent.age, 16, nil, Blitbuffer.COLOR_BLACK)
+    end
+    if agent.where ~= "" then
+        entry.where_widget = new_text(agent.where, 15, max_width, Blitbuffer.COLOR_BLACK)
+    end
+    local line1, line2 = self:wrapCardTitle(agent.title, max_width)
+    if line1 ~= "" then
+        entry.title1_widget = new_text(line1, 19, max_width, Blitbuffer.COLOR_BLACK)
+    end
+    if line2 and line2 ~= "" then
+        entry.title2_widget = new_text(line2, 19, max_width, Blitbuffer.COLOR_BLACK)
+    end
+end
+
+function KindleDeckView:updateCard(entry)
+    local item = entry.item
+    local agent = normalize_card_agent(self:cardAgent(item.group, item.index))
+    if same_card_agent(agent, entry.current_agent) then return false end
+    self:freeCardWidgets(entry)
+    entry.current_agent = agent
+    if agent then self:buildCardWidgets(entry, agent) end
+    return true
+end
+
 function KindleDeckView:buildItems()
     local buttons = self.button_sets[self.layout_key] or Layouts.default_set(self.layout_key)
     local items, resolved_key = Layouts.build(self.layout_key, self.width, self.height,
@@ -792,11 +984,20 @@ function KindleDeckView:buildItems()
                 entry.label_text = item.label
             end
         end
-        if item.type == "button" or item.type == "tap" then
-            local tap = TapZone:new{
-                x = item.x, y = item.y, w = item.w, h = item.h, id = item.id,
-                on_tap = function() return self:handleTap(item.id, entry) end,
-            }
+        if item.type == "button" or item.type == "tap" or item.type == "card" then
+            local tap
+            if item.type == "card" then
+                tap = TapZone:new{
+                    x = item.x, y = item.y, w = item.w, h = item.h,
+                    id = "card_" .. tostring(item.group) .. "_" .. tostring(item.index),
+                    on_tap = function() return self:handleCardTap(item, entry) end,
+                }
+            else
+                tap = TapZone:new{
+                    x = item.x, y = item.y, w = item.w, h = item.h, id = item.id,
+                    on_tap = function() return self:handleTap(item.id, entry) end,
+                }
+            end
             entry.tap_widget = tap
             self[#self + 1] = tap
         end
@@ -806,7 +1007,7 @@ end
 
 function KindleDeckView:releaseItems()
     for _, entry in ipairs(self.paint_items or {}) do
-        for _, field in ipairs({ "text_widget", "label_widget", "icon_widget" }) do
+        for _, field in ipairs(RELEASE_WIDGET_FIELDS) do
             local widget = entry[field]
             if widget then
                 pcall(widget.free, widget)
@@ -814,6 +1015,7 @@ function KindleDeckView:releaseItems()
             end
         end
         entry.pressed = false
+        entry.current_agent = nil
     end
     if self.strip_text_widget then
         pcall(self.strip_text_widget.free, self.strip_text_widget)
@@ -877,6 +1079,10 @@ function KindleDeckView:applyState(state)
             local percent = self:itemPercent(item)
             if percent ~= entry.current_percent then
                 entry.current_percent = percent
+                region = PURE.union_rect(region, PURE.item_rect(item))
+            end
+        elseif entry.kind == "card" then
+            if self:updateCard(entry) then
                 region = PURE.union_rect(region, PURE.item_rect(item))
             end
         end
@@ -1042,6 +1248,36 @@ function KindleDeckView:paintButton(bb, entry, ox, oy)
     end
 end
 
+function KindleDeckView:paintCard(bb, entry, ox, oy)
+    if not entry.current_agent then return end
+    local item = entry.item
+    local x, y, w, h = ox + item.x, oy + item.y, item.w, item.h
+    bb:paintRect(x, y, w, h, Blitbuffer.COLOR_WHITE)
+    bb:paintBorder(x, y, w, h, 2, Blitbuffer.COLOR_BLACK, 0, false)
+    if entry.icon_widget then
+        entry.icon_widget:paintTo(bb, x + 12, y + 12)
+    end
+    if entry.age_widget then
+        local widget = entry.age_widget
+        widget:paintTo(bb, x + w - 12 - widget:getWidth(), (y + 34) - widget:getBaseline())
+    end
+    if entry.title1_widget then
+        local widget = entry.title1_widget
+        widget:paintTo(bb, x + 12, (y + 68) - widget:getBaseline())
+    end
+    if entry.title2_widget then
+        local widget = entry.title2_widget
+        widget:paintTo(bb, x + 12, (y + 93) - widget:getBaseline())
+    end
+    if entry.where_widget then
+        local widget = entry.where_widget
+        widget:paintTo(bb, x + 12, (y + h - 13) - widget:getBaseline())
+    end
+    if entry.pressed then
+        bb:invertRect(x, y, w, h)
+    end
+end
+
 function KindleDeckView:paintTo(bb, x, y)
     self.dimen.x = x
     self.dimen.y = y
@@ -1072,6 +1308,8 @@ function KindleDeckView:paintTo(bb, x, y)
             end
         elseif kind == "button" then
             self:paintButton(bb, entry, x, y)
+        elseif kind == "card" then
+            self:paintCard(bb, entry, x, y)
         end
     end
     if self.strip_shown and self.strip_text_widget then
@@ -1374,6 +1612,13 @@ function KindleDeckView:handleMenuTap()
     return true
 end
 
+function KindleDeckView:handleCardTap(item, entry)
+    if self.closed then return true end
+    local agent = self:cardAgent(item.group, item.index)
+    if type(agent) ~= "table" or type(agent.id) ~= "string" or agent.id == "" then return true end
+    return self:handleActionTap(agent.id, entry)
+end
+
 function KindleDeckView:handleTap(id, entry)
     if self.closed then return true end
     if id == "menu" then
@@ -1385,7 +1630,7 @@ function KindleDeckView:handleTap(id, entry)
         return true
     end
     if not entry then entry = self:findButtonEntry(id) end
-    if entry and entry.kind == "button" then
+    if entry and (entry.kind == "button" or entry.kind == "card") then
         return self:handleActionTap(id, entry)
     end
     return true

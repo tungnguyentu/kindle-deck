@@ -22,6 +22,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import buttons
+from agents import AGENT_ID, AgentBoard
 from editor import EditorServer
 from weather import WEEKDAYS as SHORT_WEEKDAYS, WeatherCache
 
@@ -375,6 +376,7 @@ class DeckServer(ThreadingHTTPServer):
         self.bind_address = parse_bind_address(bind_address)
         self.runner = runner or Runner()
         self.store = store or buttons.ButtonStore()
+        self.agents = AgentBoard(runner or Runner(timeout=2.0))
         self.state_reader = state_reader or (lambda: build_state(self.runner, store=self.store))
         self.logger = logger or logging.getLogger("kindle_deck")
         super().__init__((self.bind_address, port), DeckHandler)
@@ -453,7 +455,12 @@ class DeckHandler(BaseHTTPRequestHandler):
             self.server.logger.info("state error: %s", type(exc).__name__)
             self._error(500, "Lỗi máy chủ")
             return
-        self._send_json(200, {**state, "show_layout": self.server.store.wanted})
+        try:
+            agents = self.server.agents.summary()
+        except Exception as exc:  # Tern is not installed, not running, or answers in a new format
+            self.server.logger.info("agents error: %s", type(exc).__name__)
+            agents = None
+        self._send_json(200, {**state, "agents": agents, "show_layout": self.server.store.wanted})
 
     def _handle_action(self) -> None:
         ctype = self.headers.get("Content-Type", "")
@@ -497,7 +504,11 @@ class DeckHandler(BaseHTTPRequestHandler):
             return
         button_id = payload["id"]
         try:
-            perform_action(self.server.runner, button_id, self.server.store)
+            if AGENT_ID.fullmatch(button_id):
+                if not self.server.agents.open(button_id):
+                    raise UnknownButton(button_id)
+            else:
+                perform_action(self.server.runner, button_id, self.server.store)
             self.server.logger.info("action %s", button_id)
         except UnknownButton:
             self._error(404, "Không rõ nút")

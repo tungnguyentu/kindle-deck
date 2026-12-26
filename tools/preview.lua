@@ -115,6 +115,7 @@ shown:applyState(Deck.pure.normalize_state{
     },
     media = stress and { title = "Một tên bài hát rất dài để thử việc cắt chữ", artist = "Nghệ sĩ có tên dài", playing = false }
         or { title = "Morning Loop", artist = "Demo Artist", playing = true },
+    agents = dofile(root .. "/tools/sample_agents.lua"),
 })
 shown.conn_text = "Đã kết nối"
 shown:applyFooter()

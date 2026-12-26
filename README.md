@@ -13,7 +13,7 @@ Dự án gồm hai phần:
 
 ## Các mẫu giao diện
 
-Có sáu mẫu, mỗi mẫu có bản ngang và bản dọc. Hình dưới đây do chính code của plugin vẽ ra trên máy tính bằng `tools/preview.lua`, với dữ liệu mẫu.
+Có bảy mẫu, mỗi mẫu có bản ngang và bản dọc. Hình dưới đây do chính code của plugin vẽ ra trên máy tính bằng `tools/preview.lua`, với dữ liệu mẫu.
 
 | Mẫu | Ngang | Dọc |
 |---|---|---|
@@ -23,6 +23,7 @@ Có sáu mẫu, mỗi mẫu có bản ngang và bản dọc. Hình dưới đây
 | **Trình phát nhạc**<br>Nút phát và âm lượng lớn | <img src="docs/images/music-landscape.png" width="400" alt="Mẫu Trình phát nhạc, ngang"> | <img src="docs/images/music-portrait.png" width="225" alt="Mẫu Trình phát nhạc, dọc"> |
 | **Thời tiết**<br>Có dự báo ba ngày | <img src="docs/images/weather-landscape.png" width="400" alt="Mẫu Thời tiết, ngang"> | <img src="docs/images/weather-portrait.png" width="225" alt="Mẫu Thời tiết, dọc"> |
 | **Tương phản đen**<br>Số liệu dạng thanh | <img src="docs/images/dark-landscape.png" width="400" alt="Mẫu Tương phản đen, ngang"> | <img src="docs/images/dark-portrait.png" width="225" alt="Mẫu Tương phản đen, dọc"> |
+| **Bảng agent**<br>Agent nào đang chờ bạn | <img src="docs/images/agents-landscape.png" width="400" alt="Mẫu Bảng agent, ngang"> | <img src="docs/images/agents-portrait.png" width="225" alt="Mẫu Bảng agent, dọc"> |
 
 ### Đổi mẫu, xoay màn hình
 
@@ -31,7 +32,7 @@ Màn hình không có nút đổi mẫu riêng. **Chạm vào giờ** ở bất 
 ![Chạm vào giờ, rồi chọn mẫu trong menu](docs/images/change-layout.png)
 
 1. Chạm vào giờ.
-2. Chọn một trong sáu mẫu. Dấu ● chỉ mẫu đang dùng. "Xoay" đổi giữa ngang và dọc, "Thoát" đóng Kindle Deck.
+2. Chọn một trong bảy mẫu. Dấu ● chỉ mẫu đang dùng. "Xoay" đổi giữa ngang và dọc, "Thoát" đóng Kindle Deck.
 
 Plugin nhớ mẫu và hướng cho lần mở sau. Bạn cũng đổi được mẫu từ máy tính, trong [trang tùy chỉnh nút](#tự-chọn-nút).
 
@@ -47,10 +48,20 @@ Mỗi mẫu có bộ nút riêng. Chọn mẫu ở hàng trên cùng rồi sửa
 
 Có 240 biểu tượng, gồm robot, AI và logo của các ứng dụng quen thuộc. Danh sách chức năng, ứng dụng và biểu tượng đều có ô tìm kiếm, gõ có dấu hay không dấu đều được.
 
-- Mẫu Stream Deck có tối đa 10 nút, các mẫu khác có tối đa 6 nút.
+- Mẫu Stream Deck có tối đa 10 nút, các mẫu khác có tối đa 6 nút. Mẫu Bảng agent không có nút.
 - Mẫu Kết hợp chỉ hiện tên nút. Ba nút lớn của mẫu Trình phát nhạc chỉ hiện biểu tượng.
 
 Lệnh chạy trực tiếp, không qua shell, nên các ký hiệu như `|`, `>` và `&&` không có tác dụng. Nếu cần chúng, bạn viết một script rồi cho nút chạy script đó. Danh sách nút được lưu ở `~/.config/kindle-deck/buttons.json`.
+
+## Bảng agent
+
+Mẫu này hiện các agent viết code đang chạy trong terminal Tern, chia thành ba nhóm: "Chờ bạn", "Đang làm" và "Xong". Số trên thanh đen là tổng số agent của nhóm, bên dưới có tối đa ba thẻ khi màn hình ngang và hai thẻ khi màn hình dọc. Chạm vào một thẻ để mở agent đó trên máy tính.
+
+- Claude Code, Codex và OpenCode được nhận ra, kể cả khi chạy trên máy khác mà cửa sổ Tern đang nối tới. Agent chạy ngoài Tern không hiện.
+- Kindle chỉ nhận tên việc, tên thư mục, loại agent và trạng thái, không nhận nội dung trò chuyện.
+- Thông tin có thể chậm tối đa khoảng 30 giây. Thời gian trên thẻ tính từ lúc agent đổi trạng thái, và để trống nếu dịch vụ khởi động sau lúc đó.
+- Bảng dùng trạng thái mà Tern báo. Khi một agent tự làm tiếp sau một việc chạy nền mà bạn không nhắn gì, Tern vẫn báo là đã xong.
+- OpenCode chỉ có "Đang làm" và "Xong", vì Tern không báo khi nó chờ bạn trả lời.
 
 ## Bản phác thảo
 

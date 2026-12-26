@@ -8,12 +8,13 @@
 -- button { id, x, y, w, h, icon, icon_size, label, size, mode, radius, inverted }
 --        mode: "stack" icon above label, "row" centred, "list" left aligned
 -- tap    { id, x, y, w, h }                   invisible tap zone
+-- card   { group, index, x, y, w, h }         one agent, empty when the group has fewer agents
 local M = {}
 
-M.order = { "combined", "clock", "deck", "music", "weather", "dark" }
+M.order = { "combined", "clock", "deck", "music", "weather", "dark", "agents" }
 M.names = {
     combined = "Kết hợp", clock = "Đồng hồ lớn", deck = "Stream Deck",
-    music = "Trình phát nhạc", weather = "Thời tiết", dark = "Tương phản đen",
+    music = "Trình phát nhạc", weather = "Thời tiết", dark = "Tương phản đen", agents = "Bảng agent",
 }
 
 local CONTROLS = {
@@ -21,7 +22,7 @@ local CONTROLS = {
     close = { id = "close", icon = "close", label = "Thoát" },
 }
 -- Every layout has its own button list. This is how many buttons each one can show.
-M.slots = { combined = 6, clock = 6, deck = 10, music = 6, weather = 6, dark = 6 }
+M.slots = { combined = 6, clock = 6, deck = 10, music = 6, weather = 6, dark = 6, agents = 0 }
 M.max_buttons = 10
 -- Used until the server sends its own lists, see M.default_set.
 M.default_buttons = {
@@ -70,6 +71,9 @@ local function builder()
         add("bar", { key = key, x = x, y = y, w = w, h = h, color = color or "black" })
     end
     function b.icon(key, x, y, size) add("icon", { key = key, x = x, y = y, size = size }) end
+    function b.card(group, index, x, y, w, h)
+        add("card", { group = group, index = index, x = x, y = y, w = w, h = h })
+    end
     function b.tap(id, x, y, w, h) add("tap", { id = id, x = x, y = y, w = w, h = h }) end
     -- button is a control name or { id, icon, label }.
     -- icon_size 0 means no icon, size 0 means no label.
@@ -304,6 +308,31 @@ function build.dark(b, W, H, landscape, buttons)
         b.text("media_title", 28, 296, 544, 26, "left", "white")
         b.grid(buttons, 6, 24, 348, 552, 352, 2, GAP, 36, 20, "list")
         b.grid({ "rotate", "close" }, 2, 24, 712, 552, 64, 2, GAP, 24, 20, "row")
+    end
+end
+
+-- No buttons here. The agents come with the state, and a tap on a card opens that agent on the PC.
+function build.agents(b, W, H, landscape)
+    b.corner(W)
+    b.text("time", 24, 75, 170, 52)
+    b.tap("menu", 24, 24, landscape and 580 or 380, 64)
+    b.text("agents_note", 196, 63, landscape and 420 or 220, 20)
+    for i, group in ipairs{ { "waiting", "Chờ bạn" }, { "working", "Đang làm" }, { "done", "Xong" } } do
+        local key, name = group[1], group[2]
+        local x = landscape and 24 + (i - 1) * 254 or 24
+        local y = landscape and 104 or 104 + (i - 1) * 224
+        local w = landscape and 244 or 552
+        b.rect(x, y, w, 44)
+        b.label(name, x + 12, y + 30, w - 80, 22, "left", "white")
+        b.text(key .. "_count", x + w - 72, y + 30, 60, 22, "right", "white")
+        b.text(key .. "_empty", x, y + (landscape and 108 or 138), w, 18, "center")
+        for n = 1, landscape and 3 or 2 do
+            if landscape then
+                b.card(key, n, x, y + 52 + (n - 1) * 140, w, 132)
+            else
+                b.card(key, n, x + (n - 1) * 282, y + 52, 270, 160)
+            end
+        end
     end
 end
 

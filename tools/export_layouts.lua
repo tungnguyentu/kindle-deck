@@ -15,7 +15,10 @@ local TEXT = {
     media_line = "Morning Loop · Demo Artist",
     day1 = "T2", day2 = "T3", day3 = "T4", day1_max = "19°", day2_max = "23°", day3_max = "26°",
     day1_min = "8°", day2_min = "10°", day3_min = "16°",
+    agents_note = "CN, 27/12", waiting_count = "1", working_count = "2", done_count = "5",
+    waiting_empty = "", working_empty = "", done_empty = "",
 }
+local AGENTS = dofile(root .. "/tools/sample_agents.lua")
 local ICON = { weather = "moon", day1 = "sun", day2 = "cloud", day3 = "rain" }
 
 local function json(value)
@@ -23,7 +26,7 @@ local function json(value)
         return type(value) == "string" and '"' .. value:gsub('[\\"]', "\\%0") .. '"' or tostring(value)
     end
     local parts = {}
-    if value[1] ~= nil then
+    if value[1] ~= nil or next(value) == nil then
         for i, item in ipairs(value) do parts[i] = json(item) end
         return "[" .. table.concat(parts, ",") .. "]"
     end
@@ -44,8 +47,9 @@ for i, key in ipairs(Layouts.order) do
         if item.type == "text" then item.text = item.text or assert(TEXT[item.key], item.key) end
         if item.type == "icon" then item.name = item.name or assert(ICON[item.key], item.key) end
         if item.type == "bar" then item.percent = tonumber((TEXT[item.key]:gsub("%%", ""))) end
+        if item.type == "card" then item.agent = AGENTS[item.group].items[item.index] end
         if type(item.id) == "number" then item.slot, item.id = item.id, nil end
-        if item.type ~= "tap" then items[#items + 1] = item end
+        if item.type ~= "tap" and (item.type ~= "card" or item.agent) then items[#items + 1] = item end
     end
     lines[i] = json{ key = key, name = Layouts.names[key], slots = #defaults, defaults = defaults, items = items }
 end
