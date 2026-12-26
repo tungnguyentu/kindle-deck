@@ -17,14 +17,21 @@ import threading
 import time
 import unittest
 from datetime import datetime
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+import buttons
 import server
 
 SERVER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "server.py")
 TEST_TOKEN = "T" * 32
 TEST_BEARER = "Bearer " + TEST_TOKEN
+
+
+# Keep the tests away from the real configuration of the user.
+_store_dir = tempfile.TemporaryDirectory()
+buttons.ButtonStore.__init__.__defaults__ = (Path(_store_dir.name) / "buttons.json",)
 
 
 class FakeRunner:
@@ -147,21 +154,8 @@ class ServerTestCase(unittest.TestCase):
 
 
 class ContractTests(ServerTestCase):
-    def test_allowlist_matches_ten_button_ids(self):
-        expected = (
-            "play_pause",
-            "volume_down",
-            "volume_up",
-            "mic_mute",
-            "workspace_1",
-            "workspace_2",
-            "terminal",
-            "browser",
-            "screenshot",
-            "lock",
-        )
-        self.assertEqual(server.BUTTON_IDS, expected)
-        self.assertEqual(tuple(server.COMMANDS), expected)
+    def test_every_builtin_has_a_command(self):
+        self.assertEqual(set(server.COMMANDS), set(buttons.BUILTINS))
         for button_id, argv in server.COMMANDS.items():
             self.assertIsInstance(argv, list, button_id)
             self.assertTrue(argv and all(isinstance(part, str) for part in argv))
@@ -180,7 +174,7 @@ class ContractTests(ServerTestCase):
             "screenshot": ["omarchy", "capture", "screenshot", "fullscreen", "save"],
             "lock": ["omarchy", "system", "lock"],
         }
-        self.assertEqual(set(expected) | {"play_pause"}, set(server.BUTTON_IDS))
+        self.assertEqual(set(expected) | {"play_pause"}, set(buttons.DEFAULT_IDS))
         for button_id, argv in expected.items():
             with self.subTest(button=button_id):
                 self.runner.calls.clear()
@@ -590,6 +584,7 @@ class StateSourceTests(unittest.TestCase):
                 "weather": None,
                 "weather_detail": None,
                 "media": None,
+                "buttons": buttons.ButtonStore().for_kindle(),
             },
         )
 
@@ -819,7 +814,7 @@ class LiveServerTests(unittest.TestCase):
                 self.assertIn(" 200 ", head.splitlines()[0])
                 body = json.loads(raw_body)
                 self.assertEqual(
-                    set(body), {"time", "date", "date_short", "cpu", "ram", "disk", "weather", "weather_detail", "media"}
+                    set(body), {"time", "date", "date_short", "cpu", "ram", "disk", "weather", "weather_detail", "media", "buttons"}
                 )
                 self.assertRegex(body["time"], r"^\d{2}:\d{2}$")
                 self.assertRegex(

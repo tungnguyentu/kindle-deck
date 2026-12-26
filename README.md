@@ -26,6 +26,22 @@ Có sáu mẫu, mỗi mẫu có bản ngang và bản dọc. Hình dưới đây
 
 Chạm vào giờ để mở menu đổi mẫu, xoay màn hình hoặc thoát. Plugin nhớ mẫu và hướng cho lần mở sau.
 
+## Tự chọn nút
+
+Mở `http://127.0.0.1:8771` trên máy tính để sửa các nút. Trang này chỉ mở được trên chính máy tính đó.
+
+![Trang tùy chỉnh nút](docs/images/editor.png)
+
+Mỗi nút làm được một trong bốn việc: điều khiển máy (âm lượng, nhạc, workspace, khóa máy…), mở ứng dụng, mở trang web, hoặc chạy một lệnh. Bạn đặt tên, chọn biểu tượng và kéo thả để đổi chỗ, tối đa 10 nút. Sau khi bấm "Lưu", Kindle tự cập nhật trong khoảng 30 giây.
+
+- Mẫu Stream Deck hiện cả 10 nút.
+- Mẫu Trình phát nhạc hiện nút 4 đến 6. Ba nút lớn của mẫu này cố định.
+- Các mẫu khác hiện nút 1 đến 6.
+
+Lệnh chạy trực tiếp, không qua shell, nên các ký hiệu như `|`, `>` và `&&` không có tác dụng. Nếu cần chúng, bạn viết một script rồi cho nút chạy script đó. Danh sách nút được lưu ở `~/.config/kindle-deck/buttons.json`.
+
+## Bản phác thảo
+
 Bản phác thảo HTML ban đầu nằm ở `docs/mock-combined.html` và `docs/mock-layouts.html`.
 
 ## Yêu cầu
@@ -104,7 +120,8 @@ Bản trước được giữ ở `/mnt/us/kindledeck-previous` trên Kindle.
 ## Bảo mật và dữ liệu gửi ra ngoài
 
 - Dịch vụ chỉ nhận địa chỉ nội bộ và yêu cầu mã truy cập ở mọi lần gọi.
-- Kindle chỉ gửi tên nút. Máy tính đối chiếu với danh sách lệnh có sẵn và không chạy qua shell.
+- Kindle chỉ gửi mã của nút. Máy tính đối chiếu với danh sách nút bạn đã lưu và không chạy qua shell. Kindle không thấy và không sửa được lệnh.
+- Trang tùy chỉnh nút chỉ nghe ở `127.0.0.1` và từ chối yêu cầu từ trang web khác. Trang không có mật khẩu, nên mọi chương trình và tài khoản trên máy tính đều mở được. Nếu dùng chung máy với người khác, hãy bỏ `--editor-port` khỏi file dịch vụ khi sửa nút xong.
 - Kết nối là HTTP không mã hóa, nên chỉ dùng trong mạng bạn tin tưởng.
 - Khi có `--weather`, máy tính lấy vị trí từ `geo.omarchy.org`, hoặc dùng địa điểm bạn đã đặt trong widget thời tiết của Omarchy. Nó gửi tọa độ đó đến Open-Meteo mỗi 15 phút. Bỏ `--weather` để tắt.
 

@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Kindle Deck: tùy chỉnh nút</title>
+<style nonce="{{nonce}}">
+* { box-sizing: border-box; margin: 0 }
+:root {
+  color-scheme: light dark;
+  --bg: #e4e4df; --panel: #f6f6f3; --ink: #161616; --soft: #5a5a55; --line: #b9b9b2;
+  --field: #fff; --error: #a3170f; --bezel: #2c2c2b;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1b1b1a; --panel: #262625; --ink: #efefea; --soft: #a9a9a2; --line: #4a4a47;
+    --field: #1b1b1a; --error: #ff9a8f; --bezel: #000;
+  }
+}
+[hidden] { display: none !important }
+body { font: 16px/1.5 "Noto Sans", system-ui, sans-serif; background: var(--bg); color: var(--ink); padding: 32px 24px 112px }
+main { max-width: 1220px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 40px; align-items: start }
+header { max-width: 1220px; margin: 0 auto 24px }
+h1 { font-size: 26px; line-height: 1.3 }
+h2 { font-size: 19px }
+header p, .hint { color: var(--soft); max-width: 70ch }
+.hint { font-size: 14px }
+button, input, select { font: inherit; color: inherit }
+button { cursor: pointer }
+:focus-visible { outline: 3px solid #3478c8; outline-offset: 2px }
+
+.kindle { background: var(--bezel); padding: 18px; border-radius: 12px }
+.deck { background: #fff; color: #000; aspect-ratio: 4 / 3; padding: 3%; display: grid; grid-template: repeat(3, 1fr) / repeat(4, 1fr); gap: 1.6%; list-style: none; border-radius: 2px }
+.deck li { min-width: 0; min-height: 0; position: relative }
+.tile { width: 100%; height: 100%; border: 2px solid #000; border-radius: 12px; background: #fff; color: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 6px; font-weight: 700; font-size: 15px; line-height: 1.35 }
+.tile img { width: 38%; max-width: 64px }
+.tile span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.tile[aria-pressed="true"] { background: #000; color: #fff }
+.tile[aria-pressed="true"] img { filter: invert(1) }
+.tile.live { background: #000; color: #fff; cursor: default }
+.tile.live strong { font-size: 32px; line-height: 1.1 }
+.tile.empty { border-style: dashed; border-color: #777; color: #444; font-weight: 400 }
+.tile.bad { outline: 4px solid #a3170f; outline-offset: 2px }
+.over .tile { outline: 4px solid #3478c8; outline-offset: 2px }
+.num { position: absolute; top: 6px; left: 10px; font-size: 13px; font-weight: 700; color: #555; pointer-events: none }
+.tile[aria-pressed="true"] + .num { color: #ddd }
+.under { margin-top: 14px }
+
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 20px; display: grid; gap: 18px }
+.panel label, legend { font-weight: 600; display: block; margin-bottom: 6px; padding: 0 }
+fieldset { border: 0; padding: 0; min-width: 0 }
+input, select { width: 100%; min-height: 44px; padding: 8px 12px; background: var(--field); border: 1px solid var(--soft); border-radius: 6px }
+.kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+.kinds label { position: relative; margin: 0; font-weight: 400 }
+.kinds input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer }
+.kinds span { display: block; text-align: center; padding: 9px; border: 1px solid var(--soft); border-radius: 6px; background: var(--field) }
+.kinds input:checked + span { background: var(--ink); color: var(--panel); border-color: var(--ink); font-weight: 600 }
+.kinds input:focus-visible + span { outline: 3px solid #3478c8; outline-offset: 2px }
+.icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; max-height: 160px; overflow: auto; padding: 4px }
+.icons button { aspect-ratio: 1; border: 1px solid var(--line); border-radius: 6px; background: #fff; display: grid; place-items: center; padding: 0 }
+.icons img { width: 26px }
+.icons [aria-pressed="true"] { background: #000 }
+.icons [aria-pressed="true"] img { filter: invert(1) }
+.row { display: flex; flex-wrap: wrap; gap: 8px }
+.plain { min-height: 44px; padding: 8px 14px; border: 1px solid var(--soft); border-radius: 6px; background: transparent }
+.plain:hover:not(:disabled) { border-color: var(--ink) }
+button:disabled { opacity: .45; cursor: default }
+.remove { color: var(--error); border-color: currentColor; margin-left: auto }
+.error { color: var(--error); font-weight: 600 }
+
+.bar { position: fixed; inset: auto 0 0; background: var(--panel); border-top: 1px solid var(--line); padding: 14px 24px }
+.bar > div { max-width: 1220px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 10px; align-items: center }
+.bar p { flex: 1 1 260px }
+.save { min-height: 44px; padding: 8px 24px; border: 1px solid var(--ink); border-radius: 6px; background: var(--ink); color: var(--panel); font-weight: 700 }
+
+@media (max-width: 960px) { main { grid-template-columns: minmax(0, 1fr) } }
+@media (max-width: 560px) {
+  body { padding: 20px 14px 190px }
+  .kindle { padding: 10px }
+  .tile { font-size: 11px; border-radius: 8px; gap: 2px }
+  .tile.live strong { font-size: 18px }
+  .num { display: none }
+}
+</style>
+
+<header>
+  <h1>Tùy chỉnh nút</h1>
+  <p>Chọn một ô để sửa. Kéo thả để đổi chỗ.</p>
+</header>
+
+<main>
+  <section aria-label="Các nút trên Kindle">
+    <div class="kindle"><ol class="deck" id="deck"></ol></div>
+    <p class="hint under">Mẫu Stream Deck hiện cả 10 nút. Mẫu Trình phát nhạc hiện nút 4 đến 6. Các mẫu khác hiện nút 1 đến 6.</p>
+  </section>
+
+  <form class="panel" id="panel" autocomplete="off">
+    <h2 id="heading"></h2>
+    <fieldset>
+      <legend>Khi bấm sẽ</legend>
+      <div class="kinds" id="kinds">
+        <label><input type="radio" name="type" value="builtin"><span>Điều khiển máy</span></label>
+        <label><input type="radio" name="type" value="app"><span>Mở ứng dụng</span></label>
+        <label><input type="radio" name="type" value="url"><span>Mở trang web</span></label>
+        <label><input type="radio" name="type" value="command"><span>Chạy lệnh</span></label>
+      </div>
+    </fieldset>
+    <div>
+      <label for="choice" id="choice-label"></label>
+      <select id="choice"></select>
+      <input id="value" aria-labelledby="choice-label" aria-describedby="value-hint" spellcheck="false" maxlength="500">
+      <p class="hint" id="value-hint"></p>
+    </div>
+    <div>
+      <label for="name">Tên nút</label>
+      <input id="name">
+    </div>
+    <fieldset>
+      <legend>Biểu tượng</legend>
+      <div class="icons" id="icons"></div>
+    </fieldset>
+    <div class="row">
+      <button type="button" class="plain" id="earlier">Lên trước</button>
+      <button type="button" class="plain" id="later">Ra sau</button>
+      <button type="button" class="plain remove" id="remove">Xóa nút</button>
+    </div>
+  </form>
+</main>
+
+<div class="bar"><div>
+  <p id="status" role="status"></p>
+  <button type="button" class="plain" id="reset">Về nút mặc định</button>
+  <button type="button" class="plain" id="undo">Bỏ thay đổi</button>
+  <button type="button" class="save" id="save">Lưu</button>
+</div></div>
+
+<script nonce="{{nonce}}">
+const $ = id => document.getElementById(id)
+const ICON_NAMES = {
+  app: 'Ứng dụng', bell: 'Chuông', bolt: 'Tia sét', browser: 'Quả địa cầu', calendar: 'Lịch', chat: 'Trò chuyện',
+  close: 'Dấu nhân', cloud: 'Mây', code: 'Mã nguồn', file: 'Tài liệu', fog: 'Sương mù', folder: 'Thư mục',
+  game: 'Trò chơi', headphones: 'Tai nghe', heart: 'Trái tim', home: 'Ngôi nhà', link: 'Liên kết', lock: 'Ổ khóa',
+  mail: 'Thư', mic_mute: 'Tắt mic', monitor: 'Màn hình', moon: 'Mặt trăng', music: 'Nốt nhạc', next: 'Tiếp theo',
+  play_pause: 'Phát và dừng', power: 'Nguồn', previous: 'Trước đó', rain: 'Mưa', rotate: 'Xoay', screenshot: 'Máy ảnh',
+  search: 'Tìm kiếm', settings: 'Cài đặt', snow: 'Tuyết', star: 'Ngôi sao', storm: 'Dông', sun: 'Mặt trời',
+  terminal: 'Terminal', video: 'Video', volume_down: 'Giảm âm', volume_up: 'Tăng âm', workspace: 'Workspace',
+  workspace_1: 'Workspace 1', workspace_2: 'Workspace 2',
+}
+const HINTS = {
+  builtin: ['Chức năng', ''],
+  app: ['Ứng dụng', ''],
+  url: ['Địa chỉ web', 'Ví dụ: https://youtube.com'],
+  command: ['Lệnh', 'Ví dụ: ~/bin/backup.sh --nhanh. Lệnh chạy trực tiếp, nên các ký hiệu | > && không có tác dụng.'],
+}
+let config, buttons = [], saved = [], selected = 0, dragged = null, badIndex = null
+
+const copy = list => list.map(button => ({ ...button }))
+const changed = () => JSON.stringify(buttons) !== JSON.stringify(saved)
+const el = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props)
+  node.append(...children)
+  return node
+}
+const icon = name => el('img', { src: `/icons/${name}.svg`, alt: '' })
+
+function say(text, error = false) {
+  $('status').textContent = text
+  $('status').className = error ? 'error' : ''
+}
+
+function drawDeck() {
+  const cells = []
+  const live = (big, small) => el('li', {}, el('div', { className: 'tile live' }, el('strong', { textContent: big }), el('span', { textContent: small })))
+  for (let i = 0; i < config.max_buttons; i++) {
+    const button = buttons[i]
+    const tile = el('button', { type: 'button', className: 'tile' })
+    const cell = el('li', {}, tile)
+    if (button) {
+      tile.append(icon(button.icon), el('span', { textContent: button.label || 'Chưa có tên' }))
+      tile.setAttribute('aria-pressed', i === selected)
+      tile.classList.toggle('bad', i === badIndex)
+      tile.onclick = () => { selected = i; draw(); focusTile(i) }
+      cell.append(el('span', { className: 'num', textContent: i + 1, ariaHidden: 'true' }))
+      cell.draggable = true
+      cell.ondragstart = event => { dragged = i; event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', '') }
+      cell.ondragend = () => { dragged = null }
+      cell.ondragover = event => { if (dragged !== null) { event.preventDefault(); cell.classList.add('over') } }
+      cell.ondragleave = () => cell.classList.remove('over')
+      cell.ondrop = event => { event.preventDefault(); if (dragged !== null) move(dragged, i) }
+    } else {
+      tile.classList.add('empty')
+      tile.textContent = i === buttons.length ? '+ Thêm nút' : ''
+      tile.disabled = i !== buttons.length
+      tile.onclick = add
+    }
+    cells.push(cell)
+  }
+  cells.splice(0, 0, live('09:41', 'CN, 27/12'))
+  cells.splice(4, 0, live('11°', 'Trời quang'))
+  $('deck').replaceChildren(...cells)
+}
+
+const focusTile = i => $('deck').querySelectorAll('button')[i]?.focus()
+
+function drawPanel() {
+  const button = buttons[selected]
+  $('panel').hidden = !button
+  if (!button) return
+  $('heading').textContent = `Nút ${selected + 1}`
+  for (const radio of $('kinds').querySelectorAll('input')) radio.checked = radio.value === button.type
+  const list = button.type === 'builtin' ? config.builtins : button.type === 'app' ? config.apps : null
+  $('choice-label').textContent = HINTS[button.type][0]
+  $('choice-label').htmlFor = list ? 'choice' : 'value'
+  $('value-hint').textContent = HINTS[button.type][1]
+  $('choice').hidden = !list
+  $('value').hidden = !!list
+  if (list) {
+    const options = list.map(item => el('option', { value: item.value, textContent: item.label }))
+    if (!list.some(item => item.value === button.value)) {
+      options.unshift(el('option', { value: button.value, textContent: button.value ? `${button.value} (không còn cài)` : 'Chọn…' }))
+    }
+    $('choice').replaceChildren(...options)
+    $('choice').value = button.value
+  } else if ($('value').value !== button.value) $('value').value = button.value
+  if ($('name').value !== button.label) $('name').value = button.label
+  for (const node of $('icons').children) node.setAttribute('aria-pressed', node.dataset.icon === button.icon)
+  $('earlier').disabled = selected === 0
+  $('later').disabled = selected === buttons.length - 1
+}
+
+function draw() {
+  drawDeck()
+  drawPanel()
+  $('save').disabled = $('undo').disabled = !changed()
+}
+
+function edit(values) {
+  Object.assign(buttons[selected], values)
+  badIndex = null
+  say(changed() ? 'Có thay đổi chưa lưu.' : '')
+  draw()
+}
+
+function move(from, to) {
+  if (to < 0 || to >= buttons.length) return
+  buttons.splice(to, 0, ...buttons.splice(from, 1))
+  selected = to
+  edit({})
+}
+
+function add() {
+  const used = new Set(buttons.map(button => button.type + button.value))
+  const free = config.builtins.find(item => !used.has('builtin' + item.value))
+  buttons.push({ type: 'builtin', value: free.value, label: free.label, icon: free.icon })
+  selected = buttons.length - 1
+  edit({})
+  $('choice').focus()
+}
+
+$('kinds').onchange = event => {
+  const type = event.target.value
+  if (type === 'builtin') {
+    const first = config.builtins.find(item => !buttons.some(b => b.type === type && b.value === item.value)) || config.builtins[0]
+    edit({ type, value: first.value, label: first.label, icon: first.icon })
+  } else edit({ type, value: '', label: '', icon: { app: 'app', url: 'link', command: 'bolt' }[type] })
+}
+$('choice').onchange = event => {
+  const list = buttons[selected].type === 'app' ? config.apps : config.builtins
+  const item = list.find(entry => entry.value === event.target.value)
+  if (item) edit({ value: item.value, label: item.label.slice(0, config.max_label), ...(item.icon && { icon: item.icon }) })
+}
+$('value').oninput = event => edit({ value: event.target.value })
+$('value').onchange = () => {
+  const button = buttons[selected]
+  if (button.type !== 'url' || button.label) return
+  try { edit({ label: new URL(button.value).hostname.replace(/^www\./, '').slice(0, config.max_label) }) } catch { /* the server reports a bad address on save */ }
+}
+$('name').oninput = event => edit({ label: event.target.value })
+$('panel').onsubmit = event => { event.preventDefault(); save() }
+$('earlier').onclick = () => move(selected, selected - 1)
+$('later').onclick = () => move(selected, selected + 1)
+$('remove').onclick = () => {
+  buttons.splice(selected, 1)
+  selected = Math.max(0, Math.min(selected, buttons.length - 1))
+  badIndex = null
+  say('Đã xóa nút. Bấm Lưu để áp dụng.')
+  draw()
+  focusTile(selected)
+}
+$('undo').onclick = () => { buttons = copy(saved); selected = 0; badIndex = null; say('Đã bỏ thay đổi.'); draw() }
+$('reset').onclick = () => { buttons = copy(config.defaults); selected = 0; edit({}); if (changed()) say('Đã đưa về nút mặc định. Bấm Lưu để áp dụng.') }
+$('save').onclick = save
+
+async function save() {
+  if (!changed()) return
+  $('save').disabled = true
+  say('Đang lưu…')
+  try {
+    const response = await fetch('/api/buttons', { method: 'PUT', body: JSON.stringify(buttons) })
+    const result = await response.json()
+    if (response.ok) {
+      saved = copy(result.buttons)
+      buttons = copy(saved)
+      say('Đã lưu. Kindle cập nhật trong khoảng 30 giây.')
+    } else {
+      badIndex = result.index ?? null
+      if (badIndex !== null) selected = badIndex
+      say(badIndex === null ? result.error : `Nút ${badIndex + 1}: ${result.error}.`, true)
+    }
+  } catch {
+    say('Không lưu được vì dịch vụ Kindle Deck không trả lời.', true)
+  }
+  draw()
+}
+
+addEventListener('beforeunload', event => { if (changed()) event.preventDefault() })
+
+fetch('/api/config').then(response => response.json()).then(data => {
+  config = data
+  saved = data.buttons
+  buttons = copy(saved)
+  $('name').maxLength = data.max_label
+  $('icons').append(...data.icons.map(name => {
+    const label = ICON_NAMES[name] || name
+    const node = el('button', { type: 'button', title: label, ariaLabel: label, onclick: () => edit({ icon: name }) }, icon(name))
+    node.dataset.icon = name
+    return node
+  }))
+  draw()
+}).catch(() => say('Không tải được danh sách nút.', true))
+</script>
+</html>

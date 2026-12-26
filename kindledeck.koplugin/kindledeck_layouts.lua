@@ -16,13 +16,24 @@ M.names = {
     music = "Trình phát nhạc", weather = "Thời tiết", dark = "Tương phản đen",
 }
 
-local LABELS = {
-    play_pause = "Phát/Dừng", volume_down = "Giảm âm", volume_up = "Tăng âm",
-    mic_mute = "Tắt mic", workspace_1 = "Workspace 1", workspace_2 = "Workspace 2",
-    terminal = "Terminal", browser = "Trình duyệt", screenshot = "Chụp màn hình",
-    lock = "Khóa máy", rotate = "Xoay", close = "Thoát",
+local CONTROLS = {
+    rotate = { id = "rotate", icon = "rotate", label = "Xoay" },
+    close = { id = "close", icon = "close", label = "Thoát" },
 }
-local MAIN = { "play_pause", "volume_down", "volume_up", "mic_mute", "workspace_1", "workspace_2" }
+-- Used until the server sends its own list. Layouts with six buttons show the first six.
+M.max_buttons = 10
+M.default_buttons = {
+    { id = "play_pause", icon = "play_pause", label = "Phát/Dừng" },
+    { id = "volume_down", icon = "volume_down", label = "Giảm âm" },
+    { id = "volume_up", icon = "volume_up", label = "Tăng âm" },
+    { id = "mic_mute", icon = "mic_mute", label = "Tắt mic" },
+    { id = "workspace_1", icon = "workspace_1", label = "Workspace 1" },
+    { id = "workspace_2", icon = "workspace_2", label = "Workspace 2" },
+    { id = "terminal", icon = "terminal", label = "Terminal" },
+    { id = "browser", icon = "browser", label = "Trình duyệt" },
+    { id = "screenshot", icon = "screenshot", label = "Chụp màn hình" },
+    { id = "lock", icon = "lock", label = "Khóa máy" },
+}
 local MARGIN, GAP = 24, 12
 local floor = math.floor
 
@@ -48,24 +59,26 @@ local function builder()
     end
     function b.icon(key, x, y, size) add("icon", { key = key, x = x, y = y, size = size }) end
     function b.tap(id, x, y, w, h) add("tap", { id = id, x = x, y = y, w = w, h = h }) end
+    -- button is a control name or { id, icon, label }.
     -- icon_size 0 means no icon, size 0 means no label.
-    function b.button(id, x, y, w, h, icon_size, size, mode, extra)
+    function b.button(button, x, y, w, h, icon_size, size, mode, extra)
+        button = CONTROLS[button] or button
         local item = {
-            id = id, x = x, y = y, w = w, h = h, mode = mode or "stack", radius = 0,
-            icon = icon_size > 0 and id or nil, icon_size = icon_size,
-            label = size > 0 and LABELS[id] or nil, size = size,
+            id = button.id, x = x, y = y, w = w, h = h, mode = mode or "stack", radius = 0,
+            icon = icon_size > 0 and button.icon or nil, icon_size = icon_size,
+            label = size > 0 and button.label or nil, size = size,
         }
         for k, v in pairs(extra or {}) do item[k] = v end
         add("button", item)
     end
-    -- Fills a box with equal buttons, row by row.
-    function b.grid(ids, x, y, w, h, cols, gap, icon_size, size, mode, extra)
-        local rows = math.ceil(#ids / cols)
+    -- Divides a box into equal slots and fills them row by row. Slots without a button stay empty.
+    function b.grid(buttons, slots, x, y, w, h, cols, gap, icon_size, size, mode, extra)
+        local rows = math.ceil(slots / cols)
         local bw = floor((w - gap * (cols - 1)) / cols)
         local bh = floor((h - gap * (rows - 1)) / rows)
-        for i, id in ipairs(ids) do
+        for i = 1, math.min(slots, #buttons) do
             local col, row = (i - 1) % cols, floor((i - 1) / cols)
-            b.button(id, x + col * (bw + gap), y + row * (bh + gap), bw, bh, icon_size, size, mode, extra)
+            b.button(buttons[i], x + col * (bw + gap), y + row * (bh + gap), bw, bh, icon_size, size, mode, extra)
         end
     end
     -- Rotate and close icons in the top right corner.
@@ -88,7 +101,7 @@ end
 
 local build = {}
 
-function build.combined(b, W, H, landscape)
+function build.combined(b, W, H, landscape, buttons)
     b.label(M.names.combined, 24, 71, 300, 28)
     if landscape then
         b.button("rotate", 540, 24, 112, 64, 0, 22, "row")
@@ -109,7 +122,7 @@ function build.combined(b, W, H, landscape)
         b.rect(42, 430, 256, 2)
         b.text("media_label", 42, 458, 256, 16)
         b.text("media_line", 42, 486, 256, 18)
-        b.grid(MAIN, 328, 96, 448, 420, 2, GAP, 0, 22, "list")
+        b.grid(buttons, 6, 328, 96, 448, 420, 2, GAP, 0, 22, "list")
         b.rect(24, 528, 752, 2)
         b.text("status", 24, 558, 752, 15)
     else
@@ -128,14 +141,14 @@ function build.combined(b, W, H, landscape)
         end
         b.text("media_label", 42, 306, 100, 16)
         b.text("media_line", 150, 306, 408, 20)
-        b.grid(MAIN, 24, 340, 552, 360, 2, GAP, 0, 22, "list")
+        b.grid(buttons, 6, 24, 340, 552, 360, 2, GAP, 0, 22, "list")
         b.text("status", 24, 750, 304, 15)
         b.button("rotate", 340, 712, 112, 64, 0, 22, "row")
         b.button("close", 464, 712, 112, 64, 0, 22, "row")
     end
 end
 
-function build.clock(b, W, H, landscape)
+function build.clock(b, W, H, landscape, buttons)
     b.corner(W)
     b.text("date", 24, 65, 220, 24)
     if landscape then
@@ -148,7 +161,7 @@ function build.clock(b, W, H, landscape)
         b.text("ram_line", 146, 426, 110, 20)
         b.text("disk_line", 268, 426, 110, 20)
         b.text("media_line", 400, 426, 376, 20, "right")
-        b.grid(MAIN, 24, 448, 752, 128, 6, GAP, 44, 16)
+        b.grid(buttons, 6, 24, 448, 752, 128, 6, GAP, 44, 16)
     else
         b.icon("weather", 24, 105, 30)
         b.text("weather", 64, 129, 512, 24)
@@ -159,34 +172,37 @@ function build.clock(b, W, H, landscape)
         b.text("ram_line", 212, 420, 176, 22, "center")
         b.text("disk_line", 400, 420, 176, 22, "right")
         b.text("media_line", 24, 456, 552, 20)
-        b.grid(MAIN, 24, 476, 552, 300, 3, GAP, 56, 20)
+        b.grid(buttons, 6, 24, 476, 552, 300, 3, GAP, 56, 20)
     end
 end
 
-function build.deck(b, W, H, landscape)
+function build.deck(b, W, H, landscape, buttons)
     local cols, rows = landscape and 4 or 3, landscape and 3 or 4
     local w = floor((W - MARGIN * 2 - GAP * (cols - 1)) / cols)
     local h = floor((H - MARGIN * 2 - GAP * (rows - 1)) / rows)
-    local tiles = landscape
-        and { "@time", "play_pause", "volume_down", "volume_up", "@weather", "mic_mute",
-            "workspace_1", "workspace_2", "terminal", "browser", "screenshot", "lock" }
-        or { "@time", "@weather", "play_pause", "volume_down", "volume_up", "mic_mute",
-            "workspace_1", "workspace_2", "terminal", "browser", "screenshot", "lock" }
-    for i, id in ipairs(tiles) do
+    local weather_slot = landscape and cols + 1 or 2
+    local next_button = 1
+    for i = 1, cols * rows do
         local x = MARGIN + (i - 1) % cols * (w + GAP)
         local y = MARGIN + floor((i - 1) / cols) * (h + GAP)
-        if id:sub(1, 1) == "@" then
+        if i == 1 or i == weather_slot then
             b.rect(x, y, w, h, "black", 14)
-            b.text(id == "@time" and "time" or "temp", x + 8, y + 92, w - 16, 54, "center", "white")
-            b.text(id == "@time" and "date_short" or "weather_text", x + 8, y + 126, w - 16, 18, "center", "white")
-            if id == "@time" then b.tap("menu", x, y, w, h) end
+            b.text(i == 1 and "time" or "temp", x + 8, y + 92, w - 16, 54, "center", "white")
+            b.text(i == 1 and "date_short" or "weather_text", x + 8, y + 126, w - 16, 18, "center", "white")
+            if i == 1 then b.tap("menu", x, y, w, h) end
         else
-            b.button(id, x, y, w, h, 64, 18, "stack", { radius = 14 })
+            if buttons[next_button] then
+                b.button(buttons[next_button], x, y, w, h, 64, 18, "stack", { radius = 14 })
+            end
+            next_button = next_button + 1
         end
     end
 end
 
-function build.music(b, W, H, landscape)
+-- The large controls are fixed. The small row shows buttons 4 to 6.
+function build.music(b, W, H, landscape, buttons)
+    local down, play, up = M.default_buttons[2], M.default_buttons[1], M.default_buttons[3]
+    local extra = { buttons[4], buttons[5], buttons[6] }
     b.corner(W)
     if landscape then
         b.text("time", 24, 75, 170, 52)
@@ -195,10 +211,10 @@ function build.music(b, W, H, landscape)
         b.text("media_label", 24, 150, 752, 18, "center")
         b.text("media_title", 24, 222, 752, 60, "center")
         b.text("media_artist", 24, 270, 752, 26, "center")
-        b.button("volume_down", 24, 306, 220, 176, 72, 0)
-        b.button("play_pause", 256, 306, 288, 176, 96, 0, "stack", { inverted = true })
-        b.button("volume_up", 556, 306, 220, 176, 72, 0)
-        b.grid({ "mic_mute", "workspace_1", "workspace_2" }, 24, 496, 752, 80, 3, GAP, 32, 20, "row")
+        b.button(down, 24, 306, 220, 176, 72, 0)
+        b.button(play, 256, 306, 288, 176, 96, 0, "stack", { inverted = true })
+        b.button(up, 556, 306, 220, 176, 72, 0)
+        b.grid(extra, 3, 24, 496, 752, 80, 3, GAP, 32, 20, "row")
     else
         b.text("time", 24, 82, 360, 76)
         b.tap("menu", 24, 24, 380, 110)
@@ -206,14 +222,14 @@ function build.music(b, W, H, landscape)
         b.text("media_label", 24, 226, 552, 18, "center")
         b.text("media_title", 24, 294, 552, 52, "center")
         b.text("media_artist", 24, 342, 552, 26, "center")
-        b.button("volume_down", 24, 400, 160, 200, 72, 0)
-        b.button("play_pause", 196, 400, 208, 200, 104, 0, "stack", { inverted = true })
-        b.button("volume_up", 416, 400, 160, 200, 72, 0)
-        b.grid({ "mic_mute", "workspace_1", "workspace_2" }, 24, 614, 552, 162, 3, GAP, 48, 20)
+        b.button(down, 24, 400, 160, 200, 72, 0)
+        b.button(play, 196, 400, 208, 200, 104, 0, "stack", { inverted = true })
+        b.button(up, 416, 400, 160, 200, 72, 0)
+        b.grid(extra, 3, 24, 614, 552, 162, 3, GAP, 48, 20)
     end
 end
 
-function build.weather(b, W, H, landscape)
+function build.weather(b, W, H, landscape, buttons)
     if landscape then
         b.icon("weather", 24, 78, 104)
         b.text("temp", 140, 186, 270, 140)
@@ -224,8 +240,8 @@ function build.weather(b, W, H, landscape)
         b.text("time", 446, 88, 330, 84)
         b.tap("menu", 446, 24, 330, 120)
         b.text("date", 446, 134, 330, 20)
-        b.grid(MAIN, 446, 154, 330, 346, 2, GAP, 40, 20)
-        b.grid({ "rotate", "close" }, 446, 512, 330, 64, 2, GAP, 24, 20, "row")
+        b.grid(buttons, 6, 446, 154, 330, 346, 2, GAP, 40, 20)
+        b.grid({ "rotate", "close" }, 2, 446, 512, 330, 64, 2, GAP, 24, 20, "row")
     else
         b.corner(W)
         b.text("time", 24, 88, 360, 84)
@@ -236,11 +252,11 @@ function build.weather(b, W, H, landscape)
         b.text("weather_text", 24, 314, 552, 30)
         b.rect(24, 334, 552, 2)
         b.days(24, 552, 364, 40)
-        b.grid(MAIN, 24, 506, 552, 270, 3, GAP, 44, 20)
+        b.grid(buttons, 6, 24, 506, 552, 270, 3, GAP, 44, 20)
     end
 end
 
-function build.dark(b, W, H, landscape)
+function build.dark(b, W, H, landscape, buttons)
     local metrics = { { "CPU", "cpu" }, { "RAM", "ram" }, { "Đĩa", "disk" } }
     if landscape then
         b.rect(0, 0, 380, H)
@@ -256,8 +272,8 @@ function build.dark(b, W, H, landscape)
         end
         b.text("media_label", 28, 526, 324, 16, "left", "white")
         b.text("media_title", 28, 560, 324, 26, "left", "white")
-        b.grid(MAIN, 404, 24, 372, 478, 1, 10, 36, 24, "list")
-        b.grid({ "rotate", "close" }, 404, 512, 372, 64, 2, 10, 24, 20, "row")
+        b.grid(buttons, 6, 404, 24, 372, 478, 1, 10, 36, 24, "list")
+        b.grid({ "rotate", "close" }, 2, 404, 512, 372, 64, 2, 10, 24, 20, "row")
     else
         b.rect(0, 0, W, 324)
         b.text("time", 28, 130, 350, 128, "left", "white")
@@ -272,16 +288,16 @@ function build.dark(b, W, H, landscape)
         end
         b.text("media_label", 28, 260, 544, 16, "left", "white")
         b.text("media_title", 28, 296, 544, 26, "left", "white")
-        b.grid(MAIN, 24, 348, 552, 352, 2, GAP, 36, 20, "list")
-        b.grid({ "rotate", "close" }, 24, 712, 552, 64, 2, GAP, 24, 20, "row")
+        b.grid(buttons, 6, 24, 348, 552, 352, 2, GAP, 36, 20, "list")
+        b.grid({ "rotate", "close" }, 2, 24, 712, 552, 64, 2, GAP, 24, 20, "row")
     end
 end
 
 -- An unknown key falls back to the first layout.
-function M.build(key, width, height)
+function M.build(key, width, height, buttons)
     if not build[key] then key = M.order[1] end
     local b = builder()
-    build[key](b, width, height, width > height)
+    build[key](b, width, height, width > height, buttons or M.default_buttons)
     return b.items, key
 end
 

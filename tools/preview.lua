@@ -82,6 +82,13 @@ G_reader_settings = {
     readSetting = function(_, key)
         if key == "kindledeck_layout" then return layout_key end
         if key == "kindledeck_landscape" then return orientation == "landscape" end
+        if key == "kindledeck_buttons" and stress then
+            local list = {}
+            for i, icon in ipairs{ "video", "code", "mail", "folder", "chat", "headphones", "star", "bolt" } do
+                list[i] = { id = "c_" .. i, icon = icon, label = i % 2 == 0 and "Tên nút rất dài để thử cắt chữ" or "YouTube" }
+            end
+            return list
+        end
     end,
     saveSetting = noop,
 }

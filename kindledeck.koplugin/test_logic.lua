@@ -67,6 +67,7 @@ local ui_state = {
     closed_dialogs = 0,
     scheduled = 0,
     schedule_calls = 0,
+    schedule_log = {},
     unscheduled_calls = 0,
     active_tasks = {},
     set_dirty_calls = {},
@@ -83,6 +84,7 @@ local function reset_ui()
     ui_state.closed_dialogs = 0
     ui_state.scheduled = 0
     ui_state.schedule_calls = 0
+    ui_state.schedule_log = {}
     ui_state.unscheduled_calls = 0
     ui_state.active_tasks = {}
     ui_state.set_dirty_calls = {}
@@ -152,6 +154,7 @@ package.preload["ui/uimanager"] = function()
         scheduleIn = function(_, delay, fn)
             ui_state.scheduled = ui_state.scheduled + 1
             ui_state.schedule_calls = ui_state.schedule_calls + 1
+            ui_state.schedule_log[#ui_state.schedule_log + 1] = { delay = delay, fn = fn }
             ui_state.active_tasks[fn] = true
         end,
         unschedule = function(_, fn)
@@ -1563,6 +1566,624 @@ check(rc_dialog.closed == true and ui_state.shown_dialog == nil, "requestClose c
 check(rcv.closed == true, "requestClose closes view")
 check(screen_state.rotation_mode == 2, "requestClose restores original rotation 2")
 
+end
+
+-- ---------------------------------------------------------------------------
+-- ICON_NAMES equals the shipped icon files: no missing icon and no stray name.
+-- ---------------------------------------------------------------------------
+do
+local files = {}
+local pipe = io.popen("ls '" .. dir .. "icons'")
+check(pipe ~= nil, "icons directory listable")
+for name in pipe:lines() do
+    local base = name:match("^(.+)%.svg$")
+    if base then files[base] = true end
+end
+pipe:close()
+local file_count, name_count = 0, 0
+for base in pairs(files) do
+    file_count = file_count + 1
+    check(plugin.ICON_NAMES[base] == true, "shipped icon is in ICON_NAMES: " .. base)
+end
+for name in pairs(plugin.ICON_NAMES) do
+    name_count = name_count + 1
+    check(files[name] == true, "ICON_NAMES entry has an icon file: " .. name)
+end
+check(file_count > 0 and file_count == name_count, "ICON_NAMES equals icons/ file count")
+check(plugin.ICON_NAMES.app == true, "app fallback icon is known")
+end
+
+-- ---------------------------------------------------------------------------
+-- Button list cleaning: validation, reserved/repeated ids, limits, fallbacks.
+-- ---------------------------------------------------------------------------
+do
+local function ids(list)
+    local out = {}
+    for i, b in ipairs(list) do out[i] = b.id end
+    return table.concat(out, ",")
+end
+local function button_list(cleaned)
+    return pure.clean_buttons(cleaned, NULL)
+end
+
+-- Absent, null, or non-table means "old server": nil so the defaults apply.
+check(pure.normalize_state({ time = "09:41" }, NULL).buttons == nil, "absent buttons is nil")
+check(pure.normalize_state({ buttons = NULL }, NULL).buttons == nil, "null buttons is nil")
+check(pure.normalize_state({ buttons = "bad" }, NULL).buttons == nil, "string buttons is nil")
+check(pure.normalize_state({ buttons = 7 }, NULL).buttons == nil, "number buttons is nil")
+check(pure.normalize_state({ buttons = true }, NULL).buttons == nil, "boolean buttons is nil")
+check(button_list(nil) == nil, "clean_buttons nil")
+check(button_list(NULL) == nil, "clean_buttons null sentinel")
+
+-- An empty array is valid and means no buttons.
+local empty = pure.normalize_state({ buttons = {} }, NULL).buttons
+check(type(empty) == "table" and #empty == 0, "empty buttons array kept")
+
+-- Valid entries keep order; icon falls back to app when unknown/missing.
+local cleaned = pure.normalize_state({
+    buttons = {
+        { id = "custom_1", label = "Một", icon = "bell" },
+        { id = "custom_2", label = "Hai" },
+        { id = "custom_3", label = "Ba", icon = "not_an_icon" },
+        { id = "custom_4", label = "Bốn", icon = "rotate" },
+        { id = "custom_5", label = "Năm", icon = NULL },
+    },
+}, NULL).buttons
+check(#cleaned == 5, "valid buttons kept")
+check(ids(cleaned) == "custom_1,custom_2,custom_3,custom_4,custom_5", "button order preserved")
+check(cleaned[1].label == "Một" and cleaned[1].icon == "bell", "button fields kept")
+check(cleaned[2].icon == "app" and cleaned[3].icon == "app"
+    and cleaned[4].icon == "rotate" and cleaned[5].icon == "app", "unknown icon falls back to app")
+
+-- Malformed entries, reserved ids, repeated ids and bad labels are dropped.
+local filtered = pure.normalize_state({
+    buttons = {
+        "not a table",
+        { id = "Bad", label = "upper", icon = "bell" },
+        { id = "ok_id", label = "One", icon = "bell" },
+        { id = "ok_id", label = "Duplicate", icon = "sun" },
+        { id = "rotate", label = "reserved rotate", icon = "rotate" },
+        { id = "close", label = "reserved close", icon = "close" },
+        { id = "menu", label = "reserved menu", icon = "app" },
+        { id = "bad_label", label = string.rep("a", 161), icon = "bell" },
+        { id = "ok_id2", label = "", icon = "bell" },
+        { id = "ok_id3", label = "Three", icon = "unknown_icon" },
+    },
+}, NULL).buttons
+check(ids(filtered) == "ok_id,ok_id3", "malformed/reserved/duplicate dropped")
+check(filtered[1].label == "One" and filtered[2].icon == "app", "surviving entries cleaned")
+
+-- Id and label boundary rules.
+local bounds = pure.normalize_state({
+    buttons = {
+        { id = string.rep("a", 32), label = string.rep("b", 160), icon = "bell" },
+        { id = string.rep("a", 33), label = "too long id", icon = "bell" },
+        { id = "has-hyphen", label = "bad id", icon = "bell" },
+        { id = "has space", label = "bad id", icon = "bell" },
+        { id = "", label = "empty id", icon = "bell" },
+        { id = 5, label = "numeric id", icon = "bell" },
+        { id = NULL, label = "null id", icon = "bell" },
+        { id = "bad_label_type", label = 12, icon = "bell" },
+        { id = "bad_label_null", label = NULL, icon = "bell" },
+        { id = "a_b_9", label = "ok", icon = "bell" },
+    },
+}, NULL).buttons
+check(ids(bounds) == string.rep("a", 32) .. ",a_b_9", "id/label boundaries enforced")
+check(bounds[1].label == string.rep("b", 160), "160-byte label kept")
+
+-- At most ten buttons survive, in order.
+local many = {}
+for i = 1, 12 do
+    many[i] = { id = "many_" .. i, label = "M" .. i, icon = "app" }
+end
+local capped = pure.normalize_state({ buttons = many }, NULL).buttons
+check(#capped == 10, "buttons capped at ten")
+check(capped[1].id == "many_1" and capped[10].id == "many_10", "first ten kept in order")
+check(ids(pure.clean_buttons(many)) ~= nil and #pure.clean_buttons(many) == Layouts.max_buttons,
+    "clean cap matches Layouts.max_buttons")
+end
+
+-- ---------------------------------------------------------------------------
+-- Layouts: every layout and orientation with 0, 1, 6 and 10 buttons.
+-- ---------------------------------------------------------------------------
+do
+local function make_buttons(count)
+    local icons = { "app", "bell", "bolt", "browser", "calendar", "chat" }
+    local list = {}
+    for i = 1, count do
+        list[i] = { id = "cbtn_" .. i, label = "Nút " .. i, icon = icons[(i - 1) % #icons + 1] }
+    end
+    return list
+end
+local function custom_items(items)
+    local list = {}
+    for _, item in ipairs(items) do
+        if item.type == "button" and type(item.id) == "string" and item.id:match("^cbtn_%d+$") then
+            list[#list + 1] = item
+        end
+    end
+    return list
+end
+for _, key in ipairs(Layouts.order) do
+    for _, dims in ipairs({ { 800, 600 }, { 600, 800 } }) do
+        local width, height = dims[1], dims[2]
+        for _, count in ipairs({ 0, 1, 6, 10 }) do
+            local buttons = make_buttons(count)
+            local items, resolved = Layouts.build(key, width, height, buttons)
+            check(resolved == key, "buttons build layout " .. key)
+            local expected
+            if key == "music" then
+                expected = {}
+                for i = 4, math.min(count, 6) do expected[#expected + 1] = buttons[i] end
+            else
+                expected = {}
+                local cap = (key == "deck") and 10 or 6
+                for i = 1, math.min(count, cap) do expected[#expected + 1] = buttons[i] end
+            end
+            local painted = custom_items(items)
+            check(#painted == #expected, "custom button count " .. key .. " " .. width .. " " .. count)
+            for i, item in ipairs(painted) do
+                local expected_icon = (item.icon_size and item.icon_size > 0) and expected[i].icon or nil
+                check(item.id == expected[i].id and item.label == expected[i].label
+                    and item.icon == expected_icon, "custom button content " .. key .. " " .. count .. " #" .. i)
+                if item.icon then
+                    local path = dir .. "icons/" .. item.icon .. ".svg"
+                    local f = io.open(path, "r")
+                    check(f ~= nil, "button icon file exists " .. item.icon)
+                    if f then f:close() end
+                end
+            end
+            local all_buttons = {}
+            for _, item in ipairs(items) do
+                if item.type == "button" then all_buttons[#all_buttons + 1] = item end
+            end
+            local fixed_allowed = { rotate = true, close = true }
+            if key == "music" then
+                fixed_allowed.play_pause = true
+                fixed_allowed.volume_down = true
+                fixed_allowed.volume_up = true
+            end
+            local fixed_count = 0
+            for _, item in ipairs(all_buttons) do
+                if not (type(item.id) == "string" and item.id:match("^cbtn_%d+$")) then
+                    fixed_count = fixed_count + 1
+                    check(fixed_allowed[item.id] == true, "only controls are fixed buttons " .. key)
+                end
+            end
+            local expected_fixed = (key == "deck") and 0
+                or (key == "music" and 5 or 2)
+            check(fixed_count == expected_fixed, "fixed buttons " .. key .. " " .. width .. " " .. count)
+            for i, b in ipairs(all_buttons) do
+                check(rect_inside(b, width, height), "button inside screen " .. key .. " " .. width .. " " .. count)
+                check(b.w >= 64 and b.h >= 64, "button minimum size " .. key .. " " .. width .. " " .. count)
+                for j = i + 1, #all_buttons do
+                    check(not rects_overlap(b, all_buttons[j]),
+                        "no button overlap " .. key .. " " .. width .. " " .. count .. " " .. b.id .. "/" .. all_buttons[j].id)
+                end
+            end
+        end
+    end
+end
+end
+
+-- ---------------------------------------------------------------------------
+-- Buttons cache on open: cleaned cache used; bad caches fall back to defaults.
+-- ---------------------------------------------------------------------------
+do
+local function open_with_cache(cache)
+    reset_settings()
+    reset_ui()
+    reset_screen(0)
+    settings_state.values["kindledeck_layout"] = "deck"
+    if cache ~= nil then settings_state.values["kindledeck_buttons"] = cache end
+    local p = plugin:extend({ path = dir .. "no-such-plugin-dir" })
+    p:showDeck()
+    return p, p.view
+end
+local function count_painted_buttons(view)
+    local n = 0
+    for _, entry in ipairs(view.paint_items or {}) do
+        if entry.kind == "button" then n = n + 1 end
+    end
+    return n
+end
+
+-- Valid cache entries are cleaned with the same rules and painted on open.
+local cp, cv = open_with_cache({
+    { id = "my_btn", label = "Nút của tôi", icon = "bell" },
+    { id = "rotate", label = "Bad", icon = "bell" },
+    { id = "my_btn", label = "Dup", icon = "sun" },
+})
+check(#cv.buttons == 1 and cv.buttons[1].id == "my_btn"
+    and cv.buttons[1].label == "Nút của tôi" and cv.buttons[1].icon == "bell",
+    "open uses cleaned cached buttons")
+local cached_entry = find_entry(cv, function(item) return item.type == "button" and item.id == "my_btn" end)
+check(cached_entry ~= nil, "cached button painted")
+check(cached_entry.label_widget and cached_entry.label_widget.text == "Nút của tôi", "cached label painted")
+check(cached_entry.icon_name == "bell", "cached icon painted")
+check(find_tap(cv, "my_btn") ~= nil, "cached button has tap zone")
+check(count_painted_buttons(cv) == 1, "only the cached button painted")
+cp:onCloseWidget()
+
+-- An empty cache list is a valid empty deck.
+local ep, ev = open_with_cache({})
+check(type(ev.buttons) == "table" and #ev.buttons == 0, "empty cached list opens empty")
+check(count_painted_buttons(ev) == 0, "empty cached list paints no buttons")
+ep:onCloseWidget()
+
+-- Corrupt or non-table cache values fall back to the default buttons.
+local bad_caches = {
+    "garbage", 42, true,
+    { 1, 2, 3 },
+    { { id = "Bad", label = "x", icon = "bell" } },
+    { { id = "rotate", label = "reserved", icon = "bell" } },
+    { id = "map_not_array", label = "x", icon = "bell" },
+}
+for i, bad_cache in ipairs(bad_caches) do
+    local bp, bv = open_with_cache(bad_cache)
+    check(pure.buttons_equal(bv.buttons, Layouts.default_buttons), "bad cache defaults " .. i)
+    local default_button = find_entry(bv, function(item)
+        return item.type == "button" and item.id == "play_pause"
+    end)
+    check(default_button ~= nil, "bad cache paints defaults " .. i)
+    bp:onCloseWidget()
+end
+end
+
+-- ---------------------------------------------------------------------------
+-- Poll button updates: old server defaults, empty list, one rebuild on change,
+-- no rebuild when equal, failed poll keeps list, menu dialog handled on rebuild.
+-- ---------------------------------------------------------------------------
+do
+local function raw_state(buttons, time)
+    local t = {
+        time = time or "09:41", date = "Chủ Nhật, 27/12", date_short = "CN, 27/12",
+        cpu = 18, ram = 49, disk = 90, weather = "11 °C · Trời quang",
+        weather_detail = { temp = 11, text = "Trời quang", icon = "moon", days = {} },
+        media = { title = "Morning Loop", artist = "Demo Artist", playing = true },
+    }
+    if buttons ~= nil then t.buttons = buttons end
+    return t
+end
+local function button_ids(list)
+    local out = {}
+    for i, b in ipairs(list or {}) do out[i] = b.id end
+    return table.concat(out, ",")
+end
+
+reset_settings()
+reset_ui()
+reset_screen(0)
+settings_state.values["kindledeck_layout"] = "deck"
+local pollp = plugin:extend({ path = dir .. "no-such-plugin-dir" })
+pollp:showDeck()
+local pv = pollp.view
+check(pure.buttons_equal(pv.buttons, Layouts.default_buttons), "open without cache uses defaults")
+attach_config(pollp, pv)
+pv:onShow()
+check(active_task_count() == 1, "poll timer started once")
+local base = pure.normalize_state(raw_state(nil), NULL)
+pv:applyState(base)
+pv.conn_text = "Đã kết nối"
+pv.action_error = nil
+pv:applyFooter()
+
+-- Old server without "buttons": defaults are kept and nothing repaints.
+http_stub.PROXY = SAVED_PROXY
+http_stub.mode = "success"
+http_stub.response_code = 200
+http_stub.response_body = '{}'
+rapidjson_stub.decoded = raw_state(nil)
+http_stub.requests = {}
+ui_state.set_dirty_calls = {}
+ui_state.repaint_calls = 0
+local partial_before = pv.partial_count
+local writes_before = #settings_state.writes
+pv:poll()
+check(#http_stub.requests == 1, "old server poll GET once")
+check(#ui_state.set_dirty_calls == 0 and ui_state.repaint_calls == 0, "old server defaults do not repaint")
+check(pv.partial_count == partial_before, "old server defaults keep partial counter")
+check(pure.buttons_equal(pv.buttons, Layouts.default_buttons), "old server uses defaults")
+check(#settings_state.writes == writes_before, "old server defaults do not write cache")
+
+-- Empty button array is valid and rebuilds once with a full refresh.
+rapidjson_stub.decoded = raw_state({})
+http_stub.requests = {}
+ui_state.set_dirty_calls = {}
+ui_state.repaint_calls = 0
+pv:poll()
+check(#http_stub.requests == 1, "empty list poll GET once")
+check(#ui_state.set_dirty_calls == 1 and ui_state.set_dirty_calls[1].mode == "full"
+    and ui_state.repaint_calls == 1, "empty list rebuilds once full")
+check(pv.partial_count == 0, "rebuild resets partial counter")
+check(type(pv.buttons) == "table" and #pv.buttons == 0, "empty list stored on view")
+local painted_buttons = 0
+for _, entry in ipairs(pv.paint_items or {}) do
+    if entry.kind == "button" then painted_buttons = painted_buttons + 1 end
+end
+check(painted_buttons == 0, "empty list paints no buttons")
+check(#settings_state.writes == writes_before + 1, "empty list saved once")
+local saved_empty = settings_state.values["kindledeck_buttons"]
+check(type(saved_empty) == "table" and #saved_empty == 0, "empty list cache saved")
+check(settings_state.writes[#settings_state.writes].key == "kindledeck_buttons", "cache key saved")
+-- Polling the same empty list again changes nothing.
+ui_state.set_dirty_calls = {}
+ui_state.repaint_calls = 0
+http_stub.requests = {}
+local writes_empty = #settings_state.writes
+pv:poll()
+check(#http_stub.requests == 1, "equal empty list GET once")
+check(#ui_state.set_dirty_calls == 0 and ui_state.repaint_calls == 0, "equal empty list no repaint")
+check(#settings_state.writes == writes_empty, "equal empty list no cache write")
+
+-- A different list updates the cache and rebuilds exactly once.
+local two_buttons = {
+    { id = "poll_a", label = "A", icon = "bell" },
+    { id = "poll_b", label = "B", icon = "bolt" },
+}
+rapidjson_stub.decoded = raw_state(two_buttons, "10:00")
+http_stub.requests = {}
+ui_state.set_dirty_calls = {}
+ui_state.repaint_calls = 0
+pv:poll()
+check(#http_stub.requests == 1, "changed list poll GET once")
+check(#ui_state.set_dirty_calls == 1 and ui_state.set_dirty_calls[1].mode == "full"
+    and ui_state.repaint_calls == 1, "changed list rebuilds once full")
+check(button_ids(pv.buttons) == "poll_a,poll_b", "changed list kept on view")
+check(#settings_state.writes == writes_empty + 1, "changed list cache saved once")
+local saved_two = settings_state.values["kindledeck_buttons"]
+check(button_ids(saved_two) == "poll_a,poll_b", "changed list cache content")
+check(find_entry(pv, function(item) return item.type == "button" and item.id == "poll_a" end) ~= nil,
+    "new button painted")
+check(find_entry(pv, function(item) return item.type == "button" and item.id == "poll_b" end) ~= nil,
+    "second new button painted")
+check(find_entry(pv, function(item) return item.type == "button" and item.id == "play_pause" end) == nil,
+    "old default buttons gone")
+-- Same list and state again: no rebuild, no repaint, no cache write.
+ui_state.set_dirty_calls = {}
+ui_state.repaint_calls = 0
+http_stub.requests = {}
+local writes_two = #settings_state.writes
+pv:poll()
+check(#http_stub.requests == 1, "equal list GET once")
+check(#ui_state.set_dirty_calls == 0 and ui_state.repaint_calls == 0, "equal list no rebuild/repaint")
+check(#settings_state.writes == writes_two, "equal list no cache write")
+check(button_ids(pv.buttons) == "poll_a,poll_b", "equal list keeps buttons")
+
+-- A failed poll keeps the current list and does not rebuild.
+http_stub.mode = "error"
+http_stub.requests = {}
+ui_state.set_dirty_calls = {}
+ui_state.repaint_calls = 0
+local children_before_fail = collect_children(pv)
+pv:poll()
+check(#http_stub.requests == 1, "failed poll GET once")
+check(button_ids(pv.buttons) == "poll_a,poll_b", "failed poll keeps buttons")
+local children_after_fail = collect_children(pv)
+check(#children_before_fail == #children_after_fail, "failed poll keeps children")
+for i, child in ipairs(children_before_fail) do
+    check(children_after_fail[i] == child, "failed poll keeps child ref " .. i)
+end
+check(#ui_state.set_dirty_calls <= 1 and (not ui_state.set_dirty_calls[1]
+    or ui_state.set_dirty_calls[1].mode ~= "full"), "failed poll never full rebuilds")
+check(#settings_state.writes == writes_two, "failed poll does not write cache")
+
+-- A poll rebuild while the menu dialog is open closes the dialog cleanly.
+http_stub.mode = "success"
+http_stub.response_code = 200
+rapidjson_stub.decoded = raw_state({
+    { id = "menu_a", label = "A", icon = "star" },
+}, "10:00")
+check(find_tap(pv, "menu"):onTap() == true, "menu opens before poll rebuild")
+local open_dialog = ui_state.shown_dialog
+check(open_dialog ~= nil and open_dialog.closed == false and pv.menu_dialog == open_dialog,
+    "menu dialog open before poll rebuild")
+http_stub.requests = {}
+ui_state.set_dirty_calls = {}
+ui_state.repaint_calls = 0
+pv:poll()
+check(open_dialog.closed == true and ui_state.shown_dialog == nil and pv.menu_dialog == nil,
+    "poll rebuild closes menu dialog cleanly")
+check(#ui_state.set_dirty_calls == 1 and ui_state.set_dirty_calls[1].mode == "full"
+    and ui_state.repaint_calls == 1, "poll rebuild with dialog does one full refresh")
+check(find_entry(pv, function(item) return item.type == "button" and item.id == "menu_a" end) ~= nil,
+    "poll rebuild with dialog paints new button")
+check(find_tap(pv, "menu"):onTap() == true, "menu still usable after poll rebuild")
+local reopened = ui_state.shown_dialog
+check(reopened ~= nil and reopened.closed == false and #reopened.buttons == #Layouts.order + 1,
+    "menu reopens usable after poll rebuild")
+pv:closeMenuDialog()
+check(reopened.closed == true, "reopened menu closes")
+pollp:onCloseWidget()
+check(active_task_count() == 0, "poll view close stops timer")
+end
+
+-- ---------------------------------------------------------------------------
+-- Taps: painted custom ids POST once; unpainted ids POST nothing.
+-- ---------------------------------------------------------------------------
+do
+reset_settings()
+reset_ui()
+reset_screen(0)
+settings_state.values["kindledeck_layout"] = "deck"
+settings_state.values["kindledeck_buttons"] = {
+    { id = "custom_action", label = "Chạy", icon = "bell" },
+    { id = "second_one", label = "Hai", icon = "bolt" },
+}
+local cmdp = plugin:extend({ path = dir .. "no-such-plugin-dir" })
+cmdp:showDeck()
+local cview = cmdp.view
+attach_config(cmdp, cview)
+http_stub.PROXY = SAVED_PROXY
+http_stub.mode = "success"
+http_stub.response_code = 200
+http_stub.response_body = '{"ok":true}'
+rapidjson_stub.decoded = { ok = true }
+http_stub.requests = {}
+local custom_zone = find_tap(cview, "custom_action")
+check(custom_zone ~= nil, "custom action tap zone present")
+check(custom_zone:onTap() == true, "custom action tap returns true")
+check(#http_stub.requests == 1, "custom tap sends exactly one POST")
+local custom_req = http_stub.requests[1]
+check(custom_req.method == "POST" and custom_req.url == "http://192.168.1.10:8770/action",
+    "custom action POST url")
+check(custom_req.body == '{"id":"custom_action"}', "custom action POST body")
+check(custom_req.headers["Authorization"] == "Bearer " .. TEST_TOKEN, "custom action auth")
+check(http_stub.PROXY == SAVED_PROXY, "proxy restored after custom tap")
+check(cview.action_error == nil, "custom action clears error")
+-- Ids that are not painted buttons are ignored (fixed whitelist removed).
+http_stub.requests = {}
+check(cview:handleTap("never_painted") == true, "unknown id tap returns true")
+check(cview:handleTap("volume_down") == true, "unpainted default id tap returns true")
+check(#http_stub.requests == 0, "unpainted ids send no POST")
+-- Direct handleTap for a painted id still finds its button entry.
+check(cview:handleTap("custom_action") == true, "direct painted id returns true")
+check(#http_stub.requests == 1 and http_stub.requests[1].body == '{"id":"custom_action"}',
+    "direct painted id sends one POST")
+cmdp:onCloseWidget()
+end
+
+-- ---------------------------------------------------------------------------
+-- Duplicate button id on screen: the touched entry inverts, one POST.
+-- ---------------------------------------------------------------------------
+do
+reset_settings()
+reset_ui()
+reset_screen(0)
+settings_state.values["kindledeck_layout"] = "music"
+settings_state.values["kindledeck_buttons"] = {
+    { id = "first_btn", label = "Đầu", icon = "star" },
+    { id = "volume_down", label = "Giảm âm", icon = "volume_down" },
+    { id = "volume_up", label = "Tăng âm", icon = "volume_up" },
+    { id = "play_pause", label = "Phát lại", icon = "play_pause" },
+    { id = "extra_5", label = "Năm", icon = "sun" },
+    { id = "extra_6", label = "Sáu", icon = "moon" },
+}
+local dupm = plugin:extend({ path = dir .. "no-such-plugin-dir" })
+dupm:showDeck()
+local dview = dupm.view
+attach_config(dupm, dview)
+local play_entries = {}
+for _, entry in ipairs(dview.paint_items or {}) do
+    if entry.kind == "button" and entry.item.id == "play_pause" then
+        play_entries[#play_entries + 1] = entry
+    end
+end
+check(#play_entries == 2, "duplicate play_pause painted twice")
+local big_entry, small_entry
+for _, entry in ipairs(play_entries) do
+    if entry.item.inverted == true then big_entry = entry else small_entry = entry end
+end
+check(big_entry ~= nil and small_entry ~= nil, "music fixed and extra play buttons exist")
+check(big_entry.item.x ~= small_entry.item.x or big_entry.item.y ~= small_entry.item.y,
+    "duplicate buttons have different rects")
+local dup_zone = nil
+for _, child in ipairs(collect_children(dview)) do
+    if child.id == "play_pause" and child.x == small_entry.item.x and child.y == small_entry.item.y then
+        dup_zone = child
+    end
+end
+check(dup_zone ~= nil, "tap zone for the small duplicate present")
+http_stub.PROXY = SAVED_PROXY
+http_stub.mode = "success"
+http_stub.response_code = 200
+http_stub.response_body = '{"ok":true}'
+rapidjson_stub.decoded = { ok = true }
+http_stub.requests = {}
+local original_post = dupm.postAction
+local observed = {}
+dupm.postAction = function(self_plugin, id)
+    observed[#observed + 1] = {
+        id = id, big = big_entry.pressed, small = small_entry.pressed,
+    }
+    return original_post(self_plugin, id)
+end
+check(dup_zone:onTap() == true, "duplicate duplicate tap returns true")
+check(#http_stub.requests == 1 and http_stub.requests[1].body == '{"id":"play_pause"}',
+    "duplicate tap sends exactly one POST")
+check(#observed == 1 and observed[1].id == "play_pause", "post observed once")
+check(observed[1].big == false and observed[1].small == true,
+    "only the touched duplicate is pressed")
+check(big_entry.pressed == false and small_entry.pressed == false, "pressed flags cleared after tap")
+dupm.postAction = original_post
+local dup_canvas = new_canvas()
+dview:paintTo(dup_canvas, 0, 0)
+check(find_op(dup_canvas, function(op)
+    return op.kind == "invert" and op.x == big_entry.item.x and op.y == big_entry.item.y
+        and op.w == big_entry.item.w and op.h == big_entry.item.h
+end) ~= nil, "fixed inverted duplicate paints inverted")
+check(find_op(dup_canvas, function(op)
+    return op.kind == "invert" and op.x == small_entry.item.x and op.y == small_entry.item.y
+        and op.w == small_entry.item.w and op.h == small_entry.item.h
+end) == nil, "untouched normal duplicate is not inverted")
+dupm:onCloseWidget()
+end
+
+-- ---------------------------------------------------------------------------
+-- POST 404: error shown and one early poll (~1s) scheduled; new list arrives.
+-- ---------------------------------------------------------------------------
+do
+reset_settings()
+reset_ui()
+reset_screen(0)
+settings_state.values["kindledeck_layout"] = "deck"
+settings_state.values["kindledeck_buttons"] = {
+    { id = "gone_btn", label = "Cũ", icon = "bell" },
+}
+local p404 = plugin:extend({ path = dir .. "no-such-plugin-dir" })
+p404:showDeck()
+local v404 = p404.view
+attach_config(p404, v404)
+v404:onShow()
+check(active_task_count() == 1, "404 view starts with one poll timer")
+local schedules_before = #ui_state.schedule_log
+local unscheduled_before = ui_state.unscheduled_calls
+http_stub.PROXY = SAVED_PROXY
+http_stub.mode = "success"
+http_stub.response_code = 404
+http_stub.response_body = '{"ok":false,"error":"Không rõ nút"}'
+rapidjson_stub.decoded = { ok = false, error = "Không rõ nút" }
+http_stub.requests = {}
+local gone_zone = find_tap(v404, "gone_btn")
+check(gone_zone ~= nil, "old button tap zone present")
+check(gone_zone:onTap() == true, "404 tap returns true")
+check(#http_stub.requests == 1, "404 sends exactly one POST (no retry)")
+check(http_stub.requests[1].body == '{"id":"gone_btn"}', "404 POST body")
+check(v404.action_error == "Không rõ nút", "404 error shown as before")
+check(v404:footerText() == "Lỗi: Không rõ nút", "404 error in footer text")
+check(active_task_count() == 1 and ui_state.active_tasks[v404.poll_task] == true,
+    "404 keeps exactly one poll timer")
+check(#ui_state.schedule_log == schedules_before + 1, "404 schedules one early poll")
+local early = ui_state.schedule_log[#ui_state.schedule_log]
+check(early.fn == v404.poll_task and early.delay == 1, "404 early poll delay is about one second")
+check(ui_state.unscheduled_calls > unscheduled_before, "old timer unscheduled before early poll")
+check(v404.busy == false, "view not busy after 404")
+-- The early poll delivers the PC's new button list.
+http_stub.response_code = 200
+http_stub.response_body = '{"ok":true}'
+rapidjson_stub.decoded = {
+    time = "09:41", date = "Chủ Nhật, 27/12", date_short = "CN, 27/12",
+    cpu = 18, ram = 49, disk = 90, weather = "11 °C · Trời quang",
+    weather_detail = { temp = 11, text = "Trời quang", icon = "moon", days = {} },
+    media = { title = "Morning Loop", artist = "Demo Artist", playing = true },
+    buttons = { { id = "fresh_btn", label = "Mới", icon = "star" } },
+}
+http_stub.requests = {}
+ui_state.set_dirty_calls = {}
+ui_state.repaint_calls = 0
+early.fn()
+check(#http_stub.requests == 1, "early poll GET once")
+check(#ui_state.set_dirty_calls == 1 and ui_state.set_dirty_calls[1].mode == "full"
+    and ui_state.repaint_calls == 1, "early poll rebuilds once full")
+check(v404.buttons[1] and v404.buttons[1].id == "fresh_btn", "new list applied after early poll")
+check(find_entry(v404, function(item) return item.type == "button" and item.id == "fresh_btn" end) ~= nil,
+    "new button painted after early poll")
+check(find_tap(v404, "gone_btn") == nil, "old button tap zone removed after early poll")
+check(v404.action_error == nil, "action error cleared after successful poll")
+check(active_task_count() == 1, "exactly one poll timer after early poll")
+check(ui_state.schedule_log[#ui_state.schedule_log].delay == 30, "normal poll interval restored")
+p404:onCloseWidget()
+check(active_task_count() == 0, "404 view close stops timer")
 end
 
 print("kindledeck logic: all tests passed")

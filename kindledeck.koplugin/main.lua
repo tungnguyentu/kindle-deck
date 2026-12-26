@@ -26,6 +26,7 @@ local ROTATION_UPRIGHT = Screen.DEVICE_ROTATED_UPRIGHT or 0
 local ROTATION_LANDSCAPE_CCW = Screen.DEVICE_ROTATED_COUNTER_CLOCKWISE or 3
 local LANDSCAPE_SETTING_KEY = "kindledeck_landscape"
 local LAYOUT_SETTING_KEY = "kindledeck_layout"
+local BUTTONS_SETTING_KEY = "kindledeck_buttons"
 local DEFAULT_LAYOUT = "combined"
 local CONNECTED_TEXT = "Đã kết nối"
 local STATUS_STRIP_HEIGHT = 24
@@ -47,20 +48,22 @@ local TOTAL_TIMEOUT = 5
 local FULL_AFTER_PARTIALS = 20
 local MAX_BODY_BYTES = 256
 local IGNORE_TAPS_AFTER_REQUEST = 0.2
-
-local ACTION_IDS = {
-    play_pause = true, volume_down = true, volume_up = true, mic_mute = true,
-    workspace_1 = true, workspace_2 = true, terminal = true, browser = true,
-    screenshot = true, lock = true,
-}
+local EARLY_POLL_DELAY = 1
 
 -- Every icon file shipped in icons/. Names from the network are never a path.
 local ICON_NAMES = {
-    browser = true, close = true, cloud = true, fog = true, lock = true,
-    mic_mute = true, moon = true, play_pause = true, rain = true, rotate = true,
-    screenshot = true, snow = true, storm = true, sun = true, terminal = true,
-    volume_down = true, volume_up = true, workspace_1 = true, workspace_2 = true,
+    app = true, bell = true, bolt = true, browser = true, calendar = true,
+    chat = true, close = true, cloud = true, code = true, file = true,
+    fog = true, folder = true, game = true, headphones = true, heart = true,
+    home = true, link = true, lock = true, mail = true, mic_mute = true,
+    monitor = true, moon = true, music = true, next = true, play_pause = true,
+    power = true, previous = true, rain = true, rotate = true, screenshot = true,
+    search = true, settings = true, snow = true, star = true, storm = true,
+    sun = true, terminal = true, video = true, volume_down = true, volume_up = true,
+    workspace = true, workspace_1 = true, workspace_2 = true,
 }
+
+local RESERVED_BUTTON_IDS = { rotate = true, close = true, menu = true }
 
 local function valid_icon_name(name)
     return type(name) == "string" and ICON_NAMES[name] == true
@@ -125,6 +128,76 @@ local function clean_icon(value, null_sentinel)
     return nil
 end
 
+local function valid_button_id(id)
+    return type(id) == "string" and #id >= 1 and #id <= 32
+        and id:match("^[a-z0-9_]+$") ~= nil
+end
+
+-- Returns a cleaned button list, or nil when the value is absent/null/not a table.
+-- An empty array stays a valid empty list (no buttons).
+function PURE.clean_buttons(raw, null_sentinel)
+    if is_null(raw, null_sentinel) or type(raw) ~= "table" then return nil end
+    local cleaned = {}
+    local seen = {}
+    local limit = Layouts.max_buttons or 10
+    for i, item in ipairs(raw) do
+        if i > limit then break end
+        if type(item) == "table" then
+            local id, label, icon = item.id, item.label, item.icon
+            if valid_button_id(id) and not RESERVED_BUTTON_IDS[id] and not seen[id]
+                and type(label) == "string" and #label >= 1 and #label <= 160 then -- 40 characters of up to 4 bytes
+                seen[id] = true
+                if not valid_icon_name(icon) then icon = "app" end
+                cleaned[#cleaned + 1] = { id = id, label = label, icon = icon }
+            end
+        end
+    end
+    return cleaned
+end
+
+function PURE.buttons_equal(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return false end
+    if #a ~= #b then return false end
+    for i = 1, #a do
+        local left, right = a[i], b[i]
+        if type(left) ~= "table" or type(right) ~= "table"
+            or left.id ~= right.id or left.icon ~= right.icon or left.label ~= right.label then
+            return false
+        end
+    end
+    return true
+end
+
+function PURE.buttons_from_settings(settings)
+    if not settings then return nil end
+    local ok, raw = pcall(function()
+        if settings.readSetting then
+            return settings:readSetting(BUTTONS_SETTING_KEY)
+        end
+        return nil
+    end)
+    if not ok or type(raw) ~= "table" then return nil end
+    local cleaned = PURE.clean_buttons(raw)
+    if cleaned == nil then return nil end
+    -- A non-empty cache that keeps nothing is corrupt: fall back to the defaults.
+    if #cleaned == 0 and next(raw) ~= nil then return nil end
+    return cleaned
+end
+
+function PURE.save_buttons_setting(settings, buttons)
+    if not settings then return false end
+    local cleaned = PURE.clean_buttons(buttons)
+    if cleaned == nil then return false end
+    local called, saved = pcall(function()
+        if settings.saveSetting then
+            settings:saveSetting(BUTTONS_SETTING_KEY, cleaned)
+            return true
+        end
+        return false
+    end)
+    return called and saved == true
+end
+
 function PURE.normalize_state(raw, null_sentinel)
     local state = {}
     if type(raw) ~= "table" then return state end
@@ -171,6 +244,7 @@ function PURE.normalize_state(raw, null_sentinel)
         end
         state.weather_detail = weather_detail
     end
+    state.buttons = PURE.clean_buttons(raw.buttons, null_sentinel)
     return state
 end
 
@@ -550,6 +624,8 @@ function KindleDeckView:init()
     self.menu_dialog = nil
     self.poll_task = function() self:poll() end
     self.layout_key = PURE.layout_from_settings(current_reader_settings())
+    self.buttons = PURE.buttons_from_settings(current_reader_settings())
+        or Layouts.default_buttons
     self:buildItems()
     self:applyState(self.state)
     self:applyFooter()
@@ -650,7 +726,8 @@ function KindleDeckView:setEntryIcon(entry, name)
 end
 
 function KindleDeckView:buildItems()
-    local items, resolved_key = Layouts.build(self.layout_key, self.width, self.height)
+    local items, resolved_key = Layouts.build(self.layout_key, self.width, self.height,
+        self.buttons)
     self.layout_key = resolved_key
     self.items = items
     self.paint_items = {}
@@ -690,7 +767,7 @@ function KindleDeckView:buildItems()
         if item.type == "button" or item.type == "tap" then
             local tap = TapZone:new{
                 x = item.x, y = item.y, w = item.w, h = item.h, id = item.id,
-                on_tap = function() return self:handleTap(item.id) end,
+                on_tap = function() return self:handleTap(item.id, entry) end,
             }
             entry.tap_widget = tap
             self[#self + 1] = tap
@@ -731,6 +808,8 @@ function KindleDeckView:clearChildren()
 end
 
 function KindleDeckView:rebuild()
+    -- A rebuild replaces the painted children; close any open menu cleanly.
+    self:closeMenuDialog()
     self:releaseItems()
     self:clearChildren()
     self:buildItems()
@@ -1061,15 +1140,30 @@ function KindleDeckView:poll()
         local state, err_msg, is_net = self.plugin:fetchState()
         ignore_pending_taps()
         local region = nil
+        local rebuilt = false
         if state then
-            region = PURE.union_rect(region, self:applyState(state))
-            self.conn_text = CONNECTED_TEXT
-            self.action_error = nil
+            local desired = state.buttons
+            if desired == nil then desired = Layouts.default_buttons end
+            if not PURE.buttons_equal(self.buttons, desired) then
+                self.buttons = desired
+                PURE.save_buttons_setting(current_reader_settings(), desired)
+                self.state = state
+                self.conn_text = CONNECTED_TEXT
+                self.action_error = nil
+                self:rebuild()
+                rebuilt = true
+            else
+                region = PURE.union_rect(region, self:applyState(state))
+                self.conn_text = CONNECTED_TEXT
+                self.action_error = nil
+            end
         else
             self.conn_text = is_net and "Mất kết nối" or (err_msg or "Lỗi máy chủ")
         end
-        region = PURE.union_rect(region, self:applyFooter())
-        if region then self:repaintRegions(region) end
+        if not rebuilt then
+            region = PURE.union_rect(region, self:applyFooter())
+            if region then self:repaintRegions(region) end
+        end
     end)
     self.busy = false
     if not ok then
@@ -1088,7 +1182,7 @@ function KindleDeckView:findButtonEntry(id)
     return nil
 end
 
-function KindleDeckView:handleActionTap(id)
+function KindleDeckView:handleActionTap(id, entry)
     if self.closed or self.busy then return true end
     if not (self.plugin and self.plugin:hasConfig()) then
         self.conn_text = (self.plugin and self.plugin.config_error) or CONFIG_ERROR_MESSAGE
@@ -1097,8 +1191,9 @@ function KindleDeckView:handleActionTap(id)
         if region then self:repaintRegions(region) end
         return true
     end
-    local entry = self:findButtonEntry(id)
+    if not entry then entry = self:findButtonEntry(id) end
     self.busy = true
+    local poll_soon = false
     local guard_ok, guard_err = pcall(function()
         -- Invert and force the repaint before sending the request.
         if entry then
@@ -1107,7 +1202,7 @@ function KindleDeckView:handleActionTap(id)
         end
 
         -- Send POST exactly once; never retry.
-        local call_ok, success, err_msg, is_net = pcall(
+        local call_ok, success, err_msg, is_net, status = pcall(
             self.plugin.postAction, self.plugin, id
         )
         ignore_pending_taps()
@@ -1121,6 +1216,8 @@ function KindleDeckView:handleActionTap(id)
         else
             self.action_error = err_msg or "Lỗi máy chủ"
             if is_net then self.conn_text = "Mất kết nối" end
+            -- 404: the PC button list changed; fetch the new one soon.
+            if status == 404 then poll_soon = true end
         end
         local region = self:applyFooter()
         if entry then
@@ -1141,6 +1238,9 @@ function KindleDeckView:handleActionTap(id)
         end)
     end
     self.busy = false
+    if poll_soon and not self.closed and not self.suspended then
+        self:startPolling(EARLY_POLL_DELAY)
+    end
     return true
 end
 
@@ -1220,7 +1320,7 @@ function KindleDeckView:handleMenuTap()
     return true
 end
 
-function KindleDeckView:handleTap(id)
+function KindleDeckView:handleTap(id, entry)
     if self.closed then return true end
     if id == "menu" then
         return self:handleMenuTap()
@@ -1229,8 +1329,10 @@ function KindleDeckView:handleTap(id)
     elseif id == "close" then
         self:requestClose()
         return true
-    elseif ACTION_IDS[id] then
-        return self:handleActionTap(id)
+    end
+    if not entry then entry = self:findButtonEntry(id) end
+    if entry and entry.kind == "button" then
+        return self:handleActionTap(id, entry)
     end
     return true
 end
@@ -1360,6 +1462,7 @@ local KindleDeck = WidgetContainer:extend{
 
 KindleDeck.pure = PURE
 KindleDeck.CONFIG_ERROR_MESSAGE = CONFIG_ERROR_MESSAGE
+KindleDeck.ICON_NAMES = ICON_NAMES
 
 function KindleDeck:loadConfig()
     self.config = nil
@@ -1504,23 +1607,23 @@ end
 
 function KindleDeck:postAction(id)
     if not self:hasConfig() then
-        return false, self.config_error or CONFIG_ERROR_MESSAGE, false
+        return false, self.config_error or CONFIG_ERROR_MESSAGE, false, nil
     end
     local body = string.format('{"id":"%s"}', tostring(id))
-    if #body > MAX_BODY_BYTES then return false, "Yêu cầu quá lớn", false end
+    if #body > MAX_BODY_BYTES then return false, "Yêu cầu quá lớn", false, nil end
     local code, response, net_err = do_request(self, "POST", "/action", body)
     if not code then
-        return false, PURE.network_message(net_err), true
+        return false, PURE.network_message(net_err), true, nil
     end
     local data = decode_json(response)
     if code == 200 then
         if type(data) == "table" and data.ok == true then
-            return true, nil, false
+            return true, nil, false, code
         end
-        return false, "Lỗi máy chủ", false
+        return false, "Lỗi máy chủ", false, code
     end
     local server_error = type(data) == "table" and data.error or nil
-    return false, PURE.error_message(code, server_error), false
+    return false, PURE.error_message(code, server_error), false, code
 end
 
 function KindleDeck:onSuspend()

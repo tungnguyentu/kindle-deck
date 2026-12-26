@@ -11,7 +11,7 @@ The project has two parts:
 - `kindledeck.koplugin`: a KOReader plugin that draws the screen and sends a command when you tap a button.
 - `host`: a Python service that runs on the PC. It uses only the standard library.
 
-The text on the Kindle screen is in Vietnamese.
+The text on the Kindle screen and on the button page is in Vietnamese. You can give your own buttons any name.
 
 ## Layouts
 
@@ -27,6 +27,22 @@ There are six layouts. Each one has a landscape version and a portrait version. 
 | **Dark contrast**<br>Shows the metrics as bars | <img src="docs/images/dark-landscape.png" width="400" alt="Dark contrast layout, landscape"> | <img src="docs/images/dark-portrait.png" width="225" alt="Dark contrast layout, portrait"> |
 
 Tap the time to open a menu. In the menu, you can change the layout, rotate the screen ("Xoay") or exit ("Thoát"). The plugin remembers the layout and the orientation.
+
+## Choose your own buttons
+
+To edit the buttons, open `http://127.0.0.1:8771` on the PC. Only that PC can open the page.
+
+![The page to edit the buttons](docs/images/editor.png)
+
+A button does one of four things: control the PC (volume, music, workspaces, screen lock), open an application, open a web page, or run a command. You set the name and the icon, and you drag a button to move it. You can have up to 10 buttons. After you click "Lưu" (Save), the Kindle updates in about 30 seconds.
+
+- The Stream Deck layout shows all 10 buttons.
+- The Music player layout shows buttons 4 to 6. Its three large buttons are fixed.
+- The other layouts show buttons 1 to 6.
+
+A command runs directly, not in a shell, so symbols such as `|`, `>` and `&&` have no effect. If you need them, write a script and let the button run the script. The list is saved in `~/.config/kindle-deck/buttons.json`.
+
+## Mocks
 
 The first HTML mocks are in `docs/mock-combined.html` and `docs/mock-layouts.html`.
 
@@ -108,7 +124,8 @@ The previous version stays on the Kindle in `/mnt/us/kindledeck-previous`.
 ## Security and external services
 
 - The service listens only on loopback or private addresses, and every request must have the access token.
-- The Kindle sends only the name of a button. The PC compares it with a fixed list of commands and does not use a shell.
+- The Kindle sends only the ID of a button. The PC looks for it in the list that you saved and does not use a shell. The Kindle cannot see or change the commands.
+- The button page listens only on `127.0.0.1` and refuses requests from other web sites. It has no password, so every program and every user account on the PC can open it. If you share the PC, remove `--editor-port` from the service file after you edit the buttons.
 - The connection is plain HTTP without encryption. Use it only on a network that you trust.
 - With `--weather`, the PC gets its location from `geo.omarchy.org`, or uses the place that you set in the Omarchy weather panel. It sends the coordinates to Open-Meteo every 15 minutes. To turn this off, remove `--weather`.
 

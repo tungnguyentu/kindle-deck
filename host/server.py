@@ -14,12 +14,15 @@ import signal
 import stat
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import urlsplit
 
+import buttons
+from editor import EditorServer
 from weather import WEEKDAYS as SHORT_WEEKDAYS, WeatherCache
 
 BIND_HOST = "127.0.0.1"
@@ -33,29 +36,23 @@ AUTH_ERROR = "Sai mã truy cập"
 PLAYER_SLOT = "{player}"
 MPRIS_NAME_RE = re.compile(r"org\.mpris\.MediaPlayer2\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*")
 
-BUTTON_IDS = (
-    "play_pause",
-    "volume_down",
-    "volume_up",
-    "mic_mute",
-    "workspace_1",
-    "workspace_2",
-    "terminal",
-    "browser",
-    "screenshot",
-    "lock",
-)
-
 COMMANDS: dict[str, list[str]] = {
-    "play_pause": [
-        "busctl", "--user", "call", PLAYER_SLOT,
-        "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "PlayPause",
-    ],
+    **{
+        name: [
+            "busctl", "--user", "call", PLAYER_SLOT,
+            "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", method,
+        ]
+        for name, method in (
+            ("play_pause", "PlayPause"), ("next_track", "Next"), ("previous_track", "Previous")
+        )
+    },
     "volume_down": ["omarchy-audio-output-volume", "lower"],
     "volume_up": ["omarchy-audio-output-volume", "raise"],
     "mic_mute": ["omarchy-audio-input-mute"],
-    "workspace_1": ["hyprctl", "dispatch", 'hl.dsp.focus({ workspace = "1" })'],
-    "workspace_2": ["hyprctl", "dispatch", 'hl.dsp.focus({ workspace = "2" })'],
+    **{
+        f"workspace_{n}": ["hyprctl", "dispatch", f'hl.dsp.focus({{ workspace = "{n}" }})']
+        for n in range(1, 11)
+    },
     "terminal": ["omarchy", "launch", "terminal"],
     "browser": ["omarchy", "launch", "browser"],
     "screenshot": ["omarchy", "capture", "screenshot", "fullscreen", "save"],
@@ -320,6 +317,7 @@ def build_state(
     ram=read_ram_percent,
     disk=read_disk_percent,
     weather=lambda: None,
+    store: buttons.ButtonStore | None = None,
 ) -> dict[str, Any]:
     now = now or datetime.now()
     time_text, date_text = format_clock(now)
@@ -337,18 +335,24 @@ def build_state(
         "weather": weather_text,
         "weather_detail": current,
         "media": read_media(runner),
+        "buttons": (store or buttons.ButtonStore()).for_kindle(),
     }
 
 
-def perform_action(runner: Runner, button_id: str) -> None:
+def perform_action(
+    runner: Runner, button_id: str, store: buttons.ButtonStore | None = None
+) -> None:
     template = COMMANDS.get(button_id)
     if template is None:
-        raise UnknownButton(button_id)
-    if button_id == "play_pause":
+        button = (store or buttons.ButtonStore()).find(button_id)
+        if button is None:
+            raise UnknownButton(button_id)
+        runner.run(buttons.custom_argv(button), detached=True)
+        return
+    argv = list(template)
+    if PLAYER_SLOT in argv:
         player = select_player(runner)
-        argv = [player if part == PLAYER_SLOT else part for part in template]
-    else:
-        argv = list(template)
+        argv = [player if part == PLAYER_SLOT else part for part in argv]
     runner.run(argv, detached=button_id in DETACHED_IDS)
 
 
@@ -364,12 +368,14 @@ class DeckServer(ThreadingHTTPServer):
         bind_address: str = BIND_HOST,
         runner: Runner | None = None,
         state_reader=None,
+        store: buttons.ButtonStore | None = None,
         logger: logging.Logger | None = None,
     ) -> None:
         self.token = parse_token(token)
         self.bind_address = parse_bind_address(bind_address)
         self.runner = runner or Runner()
-        self.state_reader = state_reader or (lambda: build_state(self.runner))
+        self.store = store or buttons.ButtonStore()
+        self.state_reader = state_reader or (lambda: build_state(self.runner, store=self.store))
         self.logger = logger or logging.getLogger("kindle_deck")
         super().__init__((self.bind_address, port), DeckHandler)
 
@@ -488,12 +494,11 @@ class DeckHandler(BaseHTTPRequestHandler):
             self._error(400, "Dữ liệu không hợp lệ")
             return
         button_id = payload["id"]
-        if button_id not in COMMANDS:
-            self._error(404, "Không rõ nút")
-            return
         try:
+            perform_action(self.server.runner, button_id, self.server.store)
             self.server.logger.info("action %s", button_id)
-            perform_action(self.server.runner, button_id)
+        except UnknownButton:
+            self._error(404, "Không rõ nút")
         except CommandTimeout:
             self._error(504, "Lệnh quá thời gian")
         except CommandFailed:
@@ -509,9 +514,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Kindle Deck host service")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="listen port (default 8770)")
     parser.add_argument("--bind", default=BIND_HOST, help="listen IPv4 address (default 127.0.0.1)")
+    parser.add_argument(
+        "--editor-port", type=int, default=0,
+        help="serve the button editor on 127.0.0.1 at this port (default: off)",
+    )
     parser.add_argument("--weather", action="store_true", help="fetch the current weather online")
     args = parser.parse_args(argv)
-    if not 0 <= args.port <= 65535:
+    if not (0 <= args.port <= 65535 and 0 <= args.editor_port <= 65535):
         parser.error("port must be between 0 and 65535")
 
     try:
@@ -541,6 +550,15 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as exc:
         print(f"kindle-deck: cannot listen on {bind_address}:{args.port}: {exc}", file=sys.stderr)
         return 1
+
+    if args.editor_port:
+        try:
+            editor = EditorServer(args.editor_port, server.store)
+        except OSError as exc:  # the deck still works without the editor
+            logger.warning("no button editor on port %s: %s", args.editor_port, exc)
+        else:
+            threading.Thread(target=editor.serve_forever, name="editor", daemon=True).start()
+            logger.info("button editor on http://127.0.0.1:%s", args.editor_port)
 
     def stop(signum, frame):
         raise KeyboardInterrupt
