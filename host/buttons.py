@@ -173,6 +173,7 @@ class ButtonStore:
     def __init__(self, path: Path = CONFIG_FILE) -> None:
         self.path = path
         self._seen: tuple[float, str | None] | None = None
+        self.wanted: str | None = None  # the layout that the user picked on the PC
 
     def load(self) -> dict[str, list[dict[str, str]]]:
         try:
@@ -214,13 +215,25 @@ class ButtonStore:
 
     def mark_seen(self, layout: str | None) -> None:
         """The Kindle fetched the buttons. A plugin that predates layout buttons sends no layout."""
-        self._seen = (time.monotonic(), layout if layout in SLOTS else None)
+        layout = layout if layout in SLOTS else None
+        before = self._seen[1] if self._seen else None
+        # The request is done, or the user picked another layout on the Kindle after it.
+        if layout and (layout == self.wanted or before not in (None, layout)):
+            self.wanted = None
+        self._seen = (time.monotonic(), layout)
+
+    def show(self, layout: Any) -> None:
+        """Ask the Kindle to change to this layout at its next request."""
+        if not isinstance(layout, str) or layout not in SLOTS:
+            raise InvalidButton("Không có mẫu này")
+        self.wanted = None if self._seen and self._seen[1] == layout else layout
 
     def kindle(self) -> dict[str, Any] | None:
-        """How many seconds ago the Kindle fetched the buttons, and the layout on its screen."""
+        """How many seconds ago the Kindle fetched the buttons, the layout on its screen, and the
+        layout it must change to, if any."""
         if self._seen is None:
             return None
-        return {"age": round(time.monotonic() - self._seen[0], 1), "layout": self._seen[1]}
+        return {"age": round(time.monotonic() - self._seen[0], 1), "layout": self._seen[1], "wanted": self.wanted}
 
 
 def list_apps(dirs: list[Path] | None = None) -> list[dict[str, str]]:

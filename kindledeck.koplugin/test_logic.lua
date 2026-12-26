@@ -647,7 +647,7 @@ end
 -- Layout data: every layout in both orientations builds cleanly.
 -- ---------------------------------------------------------------------------
 do
-local KNOWN_BUTTON_IDS = { rotate = true, close = true }
+local KNOWN_BUTTON_IDS = { menu = true, close = true }
 for _, id in ipairs(ACTION_LIST) do KNOWN_BUTTON_IDS[id] = true end
 
 local function file_exists(path)
@@ -683,11 +683,26 @@ for _, key in ipairs(Layouts.order) do
                     "button overlap " .. key .. " " .. tostring(buttons[i].id) .. "/" .. tostring(buttons[j].id))
             end
         end
-        local has_status = false
+        local has_status, has_menu_button, has_menu_tap, has_menu_label = false, false, false, false
         for _, item in ipairs(items) do
             if item.type == "text" and item.key == "status" then has_status = true end
+            if item.id == "rotate" then check(false, "rotate control removed " .. key) end
+            if item.id == "menu" then
+                if item.type == "button" then has_menu_button = true end
+                if item.type == "tap" then has_menu_tap = true end
+            end
+            if (item.type == "button" and item.id == "menu" and item.label == "Đổi mẫu")
+                or (item.type == "text" and item.text == "Đổi mẫu") then
+                has_menu_label = true
+            end
         end
         check(has_status == (key == "combined"), "status item only in combined")
+        if key == "deck" then
+            check(not has_menu_button and has_menu_tap, "deck menu uses tap zone " .. key)
+        else
+            check(has_menu_button and has_menu_tap, "menu button in every layout " .. key)
+        end
+        check(has_menu_label, "menu label visible " .. key)
     end
 end
 local fallback_items, fallback_key = Layouts.build("nope", 600, 800)
@@ -1261,9 +1276,16 @@ tv:applyFooter()
 ui_state.set_dirty_calls = {}
 ui_state.repaint_calls = 0
 clear_log()
-local rotate_zone = find_tap(tv, "rotate")
-check(rotate_zone ~= nil, "rotate tap zone present")
-check(rotate_zone:onTap() == true, "rotate tap returns true")
+check(find_tap(tv, "rotate") == nil, "no rotate tap zone on screen")
+check(find_entry(tv, function(item) return item.id == "rotate" end) == nil, "no rotate button on screen")
+local menu_zone = find_tap(tv, "menu")
+check(menu_zone ~= nil, "menu tap zone present")
+check(menu_zone:onTap() == true, "menu tap returns true")
+local rotate_dialog = ui_state.shown_dialog
+check(rotate_dialog ~= nil and rotate_dialog.is_dialog == true, "menu opens for rotate")
+local xoay_button = rotate_dialog.buttons[#rotate_dialog.buttons][1]
+check(xoay_button.text == "Xoay", "menu has Xoay row")
+xoay_button.callback()
 check(screen_state.rotation_mode == 3 and tv.layout_key == "combined", "rotate keeps layout, goes landscape")
 check(tv.width == 800 and tv.height == 600 and tv.dimen.w == 800 and tv.dimen.h == 600, "rotate updates dimensions")
 check(settings_state.values["kindledeck_landscape"] == true, "rotate persists landscape")
@@ -1272,7 +1294,7 @@ local new_children = collect_children(tv)
 for i, child in ipairs(old_children) do
     check(not contains_ref(new_children, child), "old tap zone removed after rotate " .. i)
 end
-check(#new_children > 0 and find_tap(tv, "rotate") ~= nil and find_tap(tv, "menu") ~= nil, "new tap zones built")
+check(#new_children > 0 and find_tap(tv, "rotate") == nil and find_tap(tv, "menu") ~= nil, "new tap zones built")
 check(tv.state.time == "09:41" and tv.conn_text == "Đã kết nối" and tv.action_error == "Lỗi thử", "rotate keeps state and footer")
 check(tv:footerText() == "Lỗi: Lỗi thử", "rotate keeps footer error text")
 check(#settings_state.writes == 1 and settings_state.writes[1].key == "kindledeck_landscape"
@@ -1338,7 +1360,10 @@ close_ok_plugin:showDeck()
 local cv = close_ok_plugin.view
 attach_config(close_ok_plugin, cv)
 cv:onShow()
-check(find_tap(cv, "rotate"):onTap() == true, "rotate before close")
+check(find_tap(cv, "menu"):onTap() == true, "menu opens before close")
+local close_rotate_dialog = ui_state.shown_dialog
+check(close_rotate_dialog ~= nil, "rotate dialog before close")
+close_rotate_dialog.buttons[#close_rotate_dialog.buttons][1].callback()
 check(screen_state.rotation_mode == 3, "landscape before close")
 clear_log()
 check(find_tap(cv, "close"):onTap() == true, "close tap returns true")
@@ -1437,6 +1462,8 @@ local old_menu_children = collect_children(mv)
 check(find_tap(mv, "menu"):onTap() == true, "menu tap returns true")
 local dialog = ui_state.shown_dialog
 check(dialog ~= nil and dialog.is_dialog == true, "menu opens ButtonDialog")
+check(dialog.title == "Chọn mẫu màn hình", "menu dialog title")
+check(dialog.title_align == "center", "menu dialog title centered")
 check(ui_state.dialog_show_calls == 1, "one dialog shown")
 check(#dialog.buttons == #Layouts.order + 1, "one row per layout plus actions")
 for i, key in ipairs(Layouts.order) do
@@ -1568,6 +1595,67 @@ rcv:requestClose()
 check(rc_dialog.closed == true and ui_state.shown_dialog == nil, "requestClose closes dialog")
 check(rcv.closed == true, "requestClose closes view")
 check(screen_state.rotation_mode == 2, "requestClose restores original rotation 2")
+
+-- Menu control in every layout and both orientations opens the menu and never POSTs.
+for _, key in ipairs(Layouts.order) do
+    for _, landscape in ipairs({ false, true }) do
+        reset_settings()
+        reset_ui()
+        reset_screen(0)
+        settings_state.values["kindledeck_layout"] = key
+        settings_state.values["kindledeck_landscape"] = landscape
+        local lp = plugin:extend({ path = dir .. "no-such-plugin-dir" })
+        lp:showDeck()
+        local lv = lp.view
+        attach_config(lp, lv)
+        http_stub.mode = "success"
+        http_stub.response_code = 200
+        http_stub.response_body = '{"ok":true}'
+        rapidjson_stub.decoded = { ok = true }
+        http_stub.requests = {}
+        local where = key .. (landscape and " landscape" or " portrait")
+        check(find_tap(lv, "rotate") == nil, "no rotate control " .. where)
+        check(find_entry(lv, function(item) return item.id == "rotate" end) == nil,
+            "no rotate entry " .. where)
+        local menu_button_entry = find_entry(lv, function(item)
+            return item.type == "button" and item.id == "menu"
+        end)
+        if key ~= "deck" then
+            check(menu_button_entry ~= nil, "menu button present " .. where)
+            check(menu_button_entry.item.label == "Đổi mẫu", "menu button label " .. where)
+            local button_zone = nil
+            for _, child in ipairs(collect_children(lv)) do
+                if child.id == "menu" and child.x == menu_button_entry.item.x
+                    and child.y == menu_button_entry.item.y
+                    and child.w == menu_button_entry.item.w
+                    and child.h == menu_button_entry.item.h then
+                    button_zone = child
+                end
+            end
+            check(button_zone ~= nil, "menu button tap widget " .. where)
+            check(button_zone:onTap() == true, "menu button tap returns true " .. where)
+            local button_dialog = ui_state.shown_dialog
+            check(button_dialog ~= nil and button_dialog.is_dialog == true,
+                "menu button opens dialog " .. where)
+            check(button_dialog.title == "Chọn mẫu màn hình"
+                and button_dialog.title_align == "center", "menu dialog title " .. where)
+            check(#http_stub.requests == 0, "menu button never POSTs " .. where)
+            lv:closeMenuDialog()
+        else
+            check(menu_button_entry == nil, "deck has no menu button item " .. where)
+        end
+        local menu_zone = find_tap(lv, "menu")
+        check(menu_zone ~= nil, "menu tap zone present " .. where)
+        local dialogs_before = ui_state.dialog_show_calls
+        check(menu_zone:onTap() == true, "menu zone tap returns true " .. where)
+        check(ui_state.dialog_show_calls == dialogs_before + 1,
+            "menu zone opens dialog once " .. where)
+        check(ui_state.shown_dialog ~= nil and ui_state.shown_dialog.title == "Chọn mẫu màn hình",
+            "menu zone dialog title " .. where)
+        check(#http_stub.requests == 0, "menu zone never POSTs " .. where)
+        lp:onCloseWidget()
+    end
+end
 
 end
 
@@ -1759,7 +1847,7 @@ for _, key in ipairs(Layouts.order) do
             for _, item in ipairs(items) do
                 if item.type == "button" then all_buttons[#all_buttons + 1] = item end
             end
-            local fixed_allowed = { rotate = true, close = true }
+            local fixed_allowed = { menu = true, close = true }
             local fixed_count = 0
             for _, item in ipairs(all_buttons) do
                 if not (type(item.id) == "string" and item.id:match("^cbtn_%d+$")) then
@@ -2362,6 +2450,135 @@ check(active_task_count() == 1, "exactly one poll timer after early poll")
 check(ui_state.schedule_log[#ui_state.schedule_log].delay == 30, "normal poll interval restored")
 p404:onCloseWidget()
 check(active_task_count() == 0, "404 view close stops timer")
+end
+
+-- ---------------------------------------------------------------------------
+-- show_layout: PC picks a layout; unknown/null/equal ignored.
+-- ---------------------------------------------------------------------------
+do
+local function button_ids(list)
+    local out = {}
+    for i, b in ipairs(list or {}) do out[i] = b.id end
+    return table.concat(out, ",")
+end
+local known = pure.normalize_state({ show_layout = "weather" }, NULL)
+check(known.show_layout == "weather", "show_layout known key kept")
+for _, bad in ipairs({ "", "Weather", "no_such", 42, "combined " }) do
+    check(pure.normalize_state({ show_layout = bad }, NULL).show_layout == nil,
+        "show_layout bad value dropped: " .. tostring(bad))
+end
+check(pure.normalize_state({ show_layout = NULL }, NULL).show_layout == nil,
+    "show_layout null dropped")
+check(pure.normalize_state({}, NULL).show_layout == nil, "show_layout absent dropped")
+
+reset_settings()
+reset_ui()
+reset_screen(0)
+settings_state.values["kindledeck_layout"] = "deck"
+local slp = plugin:extend({ path = dir .. "no-such-plugin-dir" })
+slp:showDeck()
+local slv = slp.view
+attach_config(slp, slv)
+slv:onShow()
+check(active_task_count() == 1, "show_layout view has one timer")
+http_stub.PROXY = SAVED_PROXY
+http_stub.mode = "success"
+http_stub.response_code = 200
+http_stub.response_body = '{"ok":true}'
+local deck_new = { { id = "deck_new", label = "Deck mới", icon = "bell" } }
+local clock_new = { { id = "clock_new", label = "Đồng hồ mới", icon = "sun" } }
+rapidjson_stub.decoded = {
+    time = "10:00", date = "Chủ Nhật, 27/12", date_short = "CN, 27/12",
+    cpu = 18, ram = 49, disk = 90,
+    media = { title = "Morning Loop", artist = "Demo Artist", playing = true },
+    show_layout = "clock",
+    layouts = { deck = deck_new, clock = clock_new },
+}
+-- Open the menu so the poll switch must close it.
+check(find_tap(slv, "menu"):onTap() == true, "menu open before show_layout poll")
+local sl_dialog = ui_state.shown_dialog
+check(sl_dialog ~= nil and sl_dialog.closed == false, "menu dialog open before show_layout")
+http_stub.requests = {}
+ui_state.set_dirty_calls = {}
+ui_state.repaint_calls = 0
+local sl_schedules = #ui_state.schedule_log
+local sl_writes = #settings_state.writes
+slv:poll()
+check(#http_stub.requests == 1, "show_layout poll GET once")
+check(http_stub.requests[1].url == "http://192.168.1.10:8770/state?layout=deck",
+    "show_layout poll asks for old layout")
+check(slv.layout_key == "clock", "show_layout switches to requested layout")
+check(settings_state.values["kindledeck_layout"] == "clock", "show_layout saves layout setting")
+check(#settings_state.writes == sl_writes + 2, "show_layout writes sets and layout once each")
+check(settings_state.writes[#settings_state.writes].key == "kindledeck_layout"
+    and settings_state.writes[#settings_state.writes].value == "clock",
+    "show_layout layout setting written last")
+check(button_ids(slv.button_sets.deck) == "deck_new"
+    and button_ids(slv.button_sets.clock) == "clock_new",
+    "show_layout stores button sets from same answer")
+check(button_ids(settings_state.values["kindledeck_button_sets"].deck) == "deck_new"
+    and button_ids(settings_state.values["kindledeck_button_sets"].clock) == "clock_new",
+    "show_layout saves button sets from same answer")
+check(sl_dialog.closed == true and ui_state.shown_dialog == nil and slv.menu_dialog == nil,
+    "show_layout switch closes open menu")
+check(#ui_state.set_dirty_calls == 1 and ui_state.set_dirty_calls[1].mode == "full"
+    and ui_state.repaint_calls == 1, "show_layout does one rebuild even when old buttons changed")
+check(find_entry(slv, function(item) return item.type == "button" and item.id == "clock_new" end) ~= nil,
+    "show_layout paints new layout button set")
+check(find_entry(slv, function(item) return item.type == "button" and item.id == "deck_new" end) == nil,
+    "show_layout removes old layout buttons")
+check(slv.state.time == "10:00", "show_layout applies new state")
+check(#ui_state.schedule_log == sl_schedules + 1, "show_layout schedules one timer")
+local sl_early = ui_state.schedule_log[#ui_state.schedule_log]
+check(sl_early.fn == slv.poll_task and sl_early.delay == 1,
+    "show_layout next poll is early")
+check(active_task_count() == 1, "show_layout keeps one timer")
+-- PC repeats the same show_layout: equal key does nothing and returns to 30 s.
+rapidjson_stub.decoded = {
+    time = "10:01", date = "Chủ Nhật, 27/12", date_short = "CN, 27/12",
+    cpu = 18, ram = 49, disk = 90,
+    media = { title = "Morning Loop", artist = "Demo Artist", playing = true },
+    show_layout = "clock",
+    layouts = { deck = deck_new, clock = clock_new },
+}
+http_stub.requests = {}
+ui_state.set_dirty_calls = {}
+ui_state.repaint_calls = 0
+local eq_writes = #settings_state.writes
+local eq_schedules = #ui_state.schedule_log
+slv:poll()
+check(http_stub.requests[1].url == "http://192.168.1.10:8770/state?layout=clock",
+    "equal show_layout poll asks for current layout")
+check(slv.layout_key == "clock", "equal show_layout keeps layout")
+check(#settings_state.writes == eq_writes, "equal show_layout writes nothing")
+check(not (ui_state.set_dirty_calls[1] and ui_state.set_dirty_calls[1].mode == "full"),
+    "equal show_layout does not rebuild")
+check(ui_state.schedule_log[eq_schedules + 1].delay == 30,
+    "equal show_layout returns to normal poll")
+check(active_task_count() == 1, "equal show_layout keeps one timer")
+-- Unknown and null show_layout are ignored.
+for _, bad in ipairs({ "no_such_layout", rapidjson_stub.null }) do
+    rapidjson_stub.decoded = {
+        time = "10:02", date = "Chủ Nhật, 27/12", date_short = "CN, 27/12",
+        cpu = 18, ram = 49, disk = 90,
+        media = { title = "Morning Loop", artist = "Demo Artist", playing = true },
+        show_layout = bad,
+        layouts = { deck = deck_new, clock = clock_new },
+    }
+    http_stub.requests = {}
+    ui_state.set_dirty_calls = {}
+    local bad_writes = #settings_state.writes
+    local bad_schedules = #ui_state.schedule_log
+    slv:poll()
+    check(slv.layout_key == "clock", "bad show_layout keeps layout")
+    check(#settings_state.writes == bad_writes, "bad show_layout writes nothing")
+    check(not (ui_state.set_dirty_calls[1] and ui_state.set_dirty_calls[1].mode == "full"),
+        "bad show_layout does not rebuild")
+    check(ui_state.schedule_log[bad_schedules + 1].delay == 30,
+        "bad show_layout keeps normal poll")
+end
+slp:onCloseWidget()
+check(active_task_count() == 0, "show_layout view close stops timer")
 end
 
 print("kindledeck logic: all tests passed")

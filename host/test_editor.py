@@ -126,6 +126,23 @@ class ButtonTests(unittest.TestCase):
             buttons.clean_layouts(layouts(clock=buttons.DEFAULTS["deck"]))
         self.assertEqual(caught.exception.layout, "clock")
 
+    def test_layout_change_from_the_pc(self):
+        self.store.mark_seen("deck")
+        self.store.show("deck")
+        self.assertIsNone(self.store.wanted)
+        self.store.show("clock")
+        self.store.mark_seen("deck")
+        self.assertEqual(self.store.wanted, "clock")
+        self.store.mark_seen("clock")
+        self.assertIsNone(self.store.wanted)
+        # A choice on the Kindle after the request wins.
+        self.store.show("music")
+        self.store.mark_seen("dark")
+        self.assertIsNone(self.store.wanted)
+        for unknown in ("x", None, [], {}):
+            with self.assertRaises(buttons.InvalidButton):
+                self.store.show(unknown)
+
     def test_commands_run_without_a_shell(self):
         calls = []
 
@@ -208,6 +225,11 @@ class EditorTests(unittest.TestCase):
         self.assertIsNone(json.loads(self.request("GET", "/api/kindle")[1]))
         self.store.mark_seen("music")
         self.assertEqual(json.loads(self.request("GET", "/api/kindle")[1])["layout"], "music")
+        response, body = self.request("PUT", "/api/show", '"clock"')
+        self.assertEqual((response.status, json.loads(body)["wanted"]), (200, "clock"))
+        self.assertEqual(self.request("PUT", "/api/show", '"x"')[0].status, 400)
+        self.assertEqual(self.request("PUT", "/api/show", '"deck"', Origin="http://evil.example")[0].status, 403)
+        self.assertEqual(self.store.wanted, "clock")
 
     def test_other_sites_are_refused(self):
         body = json.dumps(layouts(deck=[COMMAND]))

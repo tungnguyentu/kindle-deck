@@ -95,7 +95,7 @@ class EditorHandler(BaseHTTPRequestHandler):
         if self.headers.get("Origin") not in {f"http://{host}" for host in self.server.hosts}:
             self._json(403, {"error": "Nguồn không hợp lệ"})
             return
-        if self.path != "/api/buttons":
+        if self.path not in ("/api/buttons", "/api/show"):
             self._json(404, {"error": "Không tìm thấy"})
             return
         length = self.headers.get("Content-Length", "")
@@ -103,7 +103,12 @@ class EditorHandler(BaseHTTPRequestHandler):
             self._json(400, {"error": "Dữ liệu không hợp lệ"})
             return
         try:
-            saved = self.server.store.save(json.loads(self.rfile.read(int(length))))
+            body = json.loads(self.rfile.read(int(length)))
+            if self.path == "/api/show":
+                self.server.store.show(body)
+                self._json(200, self.server.store.kindle())
+                return
+            saved = self.server.store.save(body)
         except buttons.InvalidButton as exc:
             self._json(400, {"error": str(exc), "index": exc.index, "layout": exc.layout})
         except ValueError:

@@ -24,7 +24,7 @@ Có sáu mẫu, mỗi mẫu có bản ngang và bản dọc. Hình dưới đây
 | **Thời tiết**<br>Có dự báo ba ngày | <img src="docs/images/weather-landscape.png" width="400" alt="Mẫu Thời tiết, ngang"> | <img src="docs/images/weather-portrait.png" width="225" alt="Mẫu Thời tiết, dọc"> |
 | **Tương phản đen**<br>Số liệu dạng thanh | <img src="docs/images/dark-landscape.png" width="400" alt="Mẫu Tương phản đen, ngang"> | <img src="docs/images/dark-portrait.png" width="225" alt="Mẫu Tương phản đen, dọc"> |
 
-Chạm vào giờ để mở menu đổi mẫu, xoay màn hình hoặc thoát. Plugin nhớ mẫu và hướng cho lần mở sau.
+Bấm nút "Đổi mẫu" (hoặc chạm vào giờ) để chọn mẫu khác, xoay màn hình hoặc thoát. Plugin nhớ mẫu và hướng cho lần mở sau.
 
 ## Tự chọn nút
 
@@ -34,7 +34,7 @@ Mở `http://127.0.0.1:8771` trên máy tính để sửa các nút. Trang này 
 
 Mỗi nút làm được một trong bốn việc: điều khiển máy (âm lượng, nhạc, workspace, khóa máy…), mở ứng dụng, mở trang web, hoặc chạy một lệnh. Bạn đặt tên, chọn biểu tượng và kéo thả để đổi chỗ. Sau khi bấm "Lưu", Kindle tự cập nhật trong khoảng 30 giây, và trang báo khi Kindle đã nhận.
 
-Mỗi mẫu có bộ nút riêng. Chọn mẫu ở hàng trên cùng rồi sửa nút của mẫu đó. Để đổi mẫu trên Kindle, chạm vào giờ.
+Mỗi mẫu có bộ nút riêng. Chọn mẫu ở hàng trên cùng rồi sửa nút của mẫu đó. Nếu Kindle đang hiện mẫu khác, bấm "Hiện mẫu này trên Kindle": Kindle tự chuyển trong khoảng 30 giây.
 
 Có 240 biểu tượng, gồm robot, AI và logo của các ứng dụng quen thuộc. Danh sách chức năng, ứng dụng và biểu tượng đều có ô tìm kiếm, gõ có dấu hay không dấu đều được.
 

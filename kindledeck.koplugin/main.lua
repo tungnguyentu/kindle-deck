@@ -269,6 +269,10 @@ function PURE.normalize_state(raw, null_sentinel)
         state.weather_detail = weather_detail
     end
     state.layouts = PURE.clean_button_sets(raw.layouts, null_sentinel)
+    local show_layout = str(raw.show_layout)
+    if show_layout and Layouts.names[show_layout] ~= nil then
+        state.show_layout = show_layout
+    end
     return state
 end
 
@@ -1160,6 +1164,7 @@ function KindleDeckView:poll()
         return
     end
     self.busy = true
+    local switched = false
     local ok, err = pcall(function()
         local state, err_msg, is_net = self.plugin:fetchState(self.layout_key)
         ignore_pending_taps()
@@ -1185,7 +1190,12 @@ function KindleDeckView:poll()
             end
             self.conn_text = CONNECTED_TEXT
             self.action_error = nil
-            if screen_changed then
+            if state.show_layout and state.show_layout ~= self.layout_key then
+                self.state = state
+                self:switchLayout(state.show_layout)
+                rebuilt = true
+                switched = true
+            elseif screen_changed then
                 self.state = state
                 self:rebuild()
                 rebuilt = true
@@ -1206,7 +1216,7 @@ function KindleDeckView:poll()
         ignore_pending_taps()
     end
     if not self.closed and not self.suspended then
-        self:startPolling(POLL_INTERVAL)
+        self:startPolling(switched and EARLY_POLL_DELAY or POLL_INTERVAL)
     end
 end
 
@@ -1291,8 +1301,7 @@ function KindleDeckView:handleRotateTap()
     return true
 end
 
-function KindleDeckView:setLayout(key)
-    if self.closed or self.busy then return false end
+function KindleDeckView:switchLayout(key)
     if not PURE.valid_layout_key(key) then key = DEFAULT_LAYOUT end
     self.layout_key = key
     PURE.save_layout_setting(current_reader_settings(), key)
@@ -1300,6 +1309,11 @@ function KindleDeckView:setLayout(key)
         self:rebuild()
     end)
     if not ok then logger.err("KindleDeck layout:", err) end
+end
+
+function KindleDeckView:setLayout(key)
+    if self.closed or self.busy then return false end
+    self:switchLayout(key)
     self:startPolling(EARLY_POLL_DELAY)
     return true
 end
@@ -1341,7 +1355,11 @@ function KindleDeckView:handleMenuTap()
         },
     }
     local ok, dialog = pcall(function()
-        return ButtonDialog:new{ buttons = buttons }
+        return ButtonDialog:new{
+            title = "Chọn mẫu màn hình",
+            title_align = "center",
+            buttons = buttons,
+        }
     end)
     if not ok then
         logger.err("KindleDeck menu:", dialog)

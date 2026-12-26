@@ -26,7 +26,7 @@ There are six layouts. Each one has a landscape version and a portrait version. 
 | **Weather**<br>Includes a three-day forecast | <img src="docs/images/weather-landscape.png" width="400" alt="Weather layout, landscape"> | <img src="docs/images/weather-portrait.png" width="225" alt="Weather layout, portrait"> |
 | **Dark contrast**<br>Shows the metrics as bars | <img src="docs/images/dark-landscape.png" width="400" alt="Dark contrast layout, landscape"> | <img src="docs/images/dark-portrait.png" width="225" alt="Dark contrast layout, portrait"> |
 
-Tap the time to open a menu. In the menu, you can change the layout, rotate the screen ("Xoay") or exit ("Thoát"). The plugin remembers the layout and the orientation.
+Tap "Đổi mẫu" (Change layout) or the time to open a menu. In the menu, you can change the layout, rotate the screen ("Xoay") or exit ("Thoát"). The plugin remembers the layout and the orientation.
 
 ## Choose your own buttons
 
@@ -36,7 +36,7 @@ To edit the buttons, open `http://127.0.0.1:8771` on the PC. Only that PC can op
 
 A button does one of four things: control the PC (volume, music, workspaces, screen lock), open an application, open a web page, or run a command. You set the name and the icon, and you drag a button to move it. After you click "Lưu" (Save), the Kindle updates in about 30 seconds, and the page tells you when the Kindle has the new buttons.
 
-Each layout has its own buttons. Select a layout in the top row, then edit its buttons. To change the layout on the Kindle, tap the time.
+Each layout has its own buttons. Select a layout in the top row, then edit its buttons. If the Kindle shows a different layout, click "Hiện mẫu này trên Kindle" (Show this layout on the Kindle). The Kindle changes in about 30 seconds.
 
 There are 240 icons, such as robots, AI and the logos of well-known applications. You can search the functions, the applications and the icons. The page is in Vietnamese, and most icons also have English search words.
 

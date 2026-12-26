@@ -44,13 +44,15 @@ button { cursor: pointer }
 .tile[aria-pressed="true"] { outline: 4px solid #3478c8; outline-offset: 1px }
 .tile.bad { outline: 4px solid #a3170f; outline-offset: 1px }
 .over .tile { outline: 4px dashed #3478c8; outline-offset: 1px }
-.tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px }
 .tabs label { position: relative; font-weight: 400 }
 .tabs input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; opacity: 0; cursor: pointer }
-.tabs span { display: block; padding: 9px 14px; border: 1px solid var(--soft); border-radius: 6px }
+.tabs span { display: block; padding: 9px 10px; border: 1px solid var(--soft); border-radius: 6px }
 .tabs input:checked + span { background: var(--ink); color: var(--panel); border-color: var(--ink); font-weight: 600 }
 .tabs input:focus-visible + span { outline: 3px solid #3478c8; outline-offset: 2px }
-.state { max-width: none; margin-bottom: 10px }
+.state { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; min-height: 44px; margin-bottom: 12px }
+.state p { flex: 1 1 260px }
+.tabs small { margin-left: 6px; padding: 1px 4px; border: 1px solid; border-radius: 4px; font-weight: 400 }
 
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 20px; display: grid; gap: 18px }
 .panel label, legend { font-weight: 600; display: block; margin-bottom: 6px; padding: 0 }
@@ -104,7 +106,10 @@ button:disabled { opacity: .45; cursor: default }
       <legend hidden>Mẫu màn hình</legend>
       <div class="tabs" id="tabs"></div>
     </fieldset>
-    <p class="hint state" id="kindle"></p>
+    <div class="state">
+      <p id="kindle" role="status"></p>
+      <button type="button" class="save" id="show" hidden>Hiện mẫu này trên Kindle</button>
+    </div>
     <div class="kindle"><ol class="screen" id="deck"></ol></div>
   </section>
 
@@ -164,7 +169,7 @@ const HINTS = {
 }
 // edited and saved hold { layout key: buttons }. buttons is the list of the layout on the page.
 let config, edited = {}, saved = {}, layout, buttons = [], selected = 0, dragged = null, bad = null
-let kindle = null, savedAt = null
+let kindle = null, savedAt = null, askedAt = null
 
 const changed = () => JSON.stringify(edited) !== JSON.stringify(saved)
 const el = (tag, props = {}, ...children) => {
@@ -218,11 +223,17 @@ function drawBackground() {
       outline(item, color)
       svg.append(node('rect', { x, y, width: w * item.percent / 100, height: h, fill: color }))
     }
-    if (type === 'button' && item.id) { // rotate and close
+    if (type === 'button' && item.id) { // the layout list and close
       outline(item)
-      const pair = item.icon && item.label
-      if (item.icon) image(item.icon, x + (w - item.icon_size) / 2 - (pair ? 34 : 0), y + (h - item.icon_size) / 2, item.icon_size)
-      if (item.label) write(item.label, x + w / 2 + (pair ? 16 : 0), y + h / 2 + size * .36, size, 'center')
+      const { icon, label, icon_size } = item, middle = x + w / 2, line = y + h / 2 + size * .36
+      if (icon && label && item.mode === 'stack') {
+        image(icon, middle - icon_size / 2, y + 5, icon_size)
+        write(label, middle, y + h - 10, size, 'center')
+      } else if (icon && label) {
+        const start = middle - (icon_size + 12 + label.length * size * .57) / 2
+        image(icon, start, y + (h - icon_size) / 2, icon_size)
+        write(label, start + icon_size + 12, line, size, 'left')
+      } else write(label, middle, line, size, 'center')
     }
   }
   return svg
@@ -269,16 +280,20 @@ function drawDeck() {
 // Tells what the Kindle really shows, so that "saved" is never mistaken for "on the screen".
 function drawKindle() {
   const received = kindle && savedAt !== null && kindle.age * 1000 < performance.now() - savedAt
+  const online = kindle && kindle.age < 90
+  const elsewhere = online && kindle.layout && kindle.layout !== layout.key
+  for (const tab of $('tabs').querySelectorAll('input')) tab.parentNode.querySelector('small').hidden = !online || tab.value !== kindle.layout
+  if (!kindle?.wanted) askedAt = null
   let text
-  if (!kindle || kindle.age > 90) text = 'Kindle chưa kết nối. Hãy mở Kindle Deck trên Kindle.'
+  if (!online) text = 'Kindle chưa kết nối. Hãy mở Kindle Deck trên Kindle.'
   else if (!kindle.layout) text = 'Kindle đang chạy bản cũ nên chưa nhận được nút. Hãy thoát KOReader rồi mở lại.'
-  else {
-    text = `Kindle đang hiện mẫu ${nameOf(kindle.layout)}.`
-    if (kindle.layout !== layout.key) text += ` Để xem mẫu ${layout.name}, chạm vào giờ trên Kindle rồi chọn mẫu.`
-  }
+  else if (askedAt !== null && performance.now() - askedAt > 90000) text = 'Kindle chưa đổi mẫu. Hãy thoát KOReader rồi mở lại, hoặc bấm "Đổi mẫu" trên Kindle.'
+  else if (kindle.wanted) text = `Đang chuyển Kindle sang mẫu ${nameOf(kindle.wanted)}, tối đa khoảng 30 giây…`
+  else text = elsewhere ? `Kindle đang hiện mẫu ${nameOf(kindle.layout)}, không phải mẫu này.` : 'Kindle đang hiện mẫu này.'
   $('kindle').textContent = text
+  $('show').hidden = !elsewhere || kindle.wanted === layout.key
   if (savedAt === null || changed()) return
-  if (received && kindle.layout) { savedAt = null; say('Đã lưu. Kindle đã nhận nút mới.') }
+  if (received && kindle.layout) { savedAt = null; say(elsewhere && !kindle.wanted ? `Đã lưu. Muốn thấy mẫu ${layout.name}, bấm "Hiện mẫu này trên Kindle".` : 'Đã lưu. Kindle đã nhận nút mới.') }
   else if (received) say('Đã lưu, nhưng Kindle đang chạy bản cũ. Hãy thoát KOReader rồi mở lại.', true) // savedAt stays, so the text changes when the new version answers
   else if (performance.now() - savedAt > 90000) say('Đã lưu, nhưng Kindle chưa nhận. Hãy mở Kindle Deck trên Kindle.', true)
 }
@@ -443,6 +458,19 @@ $('reset').onclick = () => {
 }
 $('tabs').onchange = event => { show(event.target.value); draw() }
 $('save').onclick = save
+$('show').onclick = async () => {
+  await save()
+  if (changed()) return // the save failed and its message is on the screen
+  try {
+    const response = await fetch('/api/show', { method: 'PUT', body: JSON.stringify(layout.key) })
+    if (!response.ok) throw new Error()
+    kindle = await response.json()
+    askedAt = performance.now()
+    drawKindle()
+  } catch {
+    say('Không đổi được mẫu vì dịch vụ Kindle Deck không trả lời.', true)
+  }
+}
 
 async function save() {
   if (!changed()) return
@@ -475,7 +503,7 @@ fetch('/api/config').then(response => response.json()).then(data => {
   saved = data.buttons
   edited = structuredClone(saved)
   kindle = data.kindle
-  $('tabs').append(...data.layouts.map(item => el('label', {}, el('input', { type: 'radio', name: 'layout', value: item.key }), el('span', { textContent: item.name }))))
+  $('tabs').append(...data.layouts.map(item => el('label', {}, el('input', { type: 'radio', name: 'layout', value: item.key }), el('span', {}, item.name, el('small', { textContent: 'đang hiện', hidden: true })))))
   show(kindle?.layout || 'deck')
   $('name').maxLength = data.max_label
   $('icons').append(...data.icons.map(({ name, label }) => {

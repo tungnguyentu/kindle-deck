@@ -453,7 +453,7 @@ class DeckHandler(BaseHTTPRequestHandler):
             self.server.logger.info("state error: %s", type(exc).__name__)
             self._error(500, "Lỗi máy chủ")
             return
-        self._send_json(200, state)
+        self._send_json(200, {**state, "show_layout": self.server.store.wanted})
 
     def _handle_action(self) -> None:
         ctype = self.headers.get("Content-Type", "")

@@ -229,8 +229,12 @@ class ContractTests(ServerTestCase):
             "GET", "/state", headers={"Authorization": TEST_BEARER}
         )
         self.assertEqual(status, 200)
-        self.assertEqual(data, self.state)
+        self.assertEqual(data, {**self.state, "show_layout": None})
         self.assertIsNone(self.server.store.kindle()["layout"])
+        self.server.store.show("clock")
+        for path, wanted in (("/state?layout=deck", "clock"), ("/state?layout=clock", None)):
+            _, data = self.request("GET", path, headers={"Authorization": TEST_BEARER})
+            self.assertEqual(data["show_layout"], wanted)
         self.request("GET", "/state?layout=clock", headers={"Authorization": TEST_BEARER})
         self.request("GET", "/state?layout=deck", headers={"Authorization": "Bearer " + "W" * 32})
         self.assertEqual(self.server.store.kindle()["layout"], "clock")
@@ -292,7 +296,7 @@ class AuthorizationTests(ServerTestCase):
             "GET", "/state", [("Authorization", TEST_BEARER)]
         )
         self.assertEqual(status, 200)
-        self.assertEqual(data, self.state)
+        self.assertEqual(data, {**self.state, "show_layout": None})
 
     def test_token_is_never_logged(self):
         self.raw_request("GET", "/state", [("Authorization", TEST_BEARER)])
@@ -818,7 +822,7 @@ class LiveServerTests(unittest.TestCase):
                 self.assertIn(" 200 ", head.splitlines()[0])
                 body = json.loads(raw_body)
                 self.assertEqual(
-                    set(body), {"time", "date", "date_short", "cpu", "ram", "disk", "weather", "weather_detail", "media", "layouts"}
+                    set(body), {"time", "date", "date_short", "cpu", "ram", "disk", "weather", "weather_detail", "media", "layouts", "show_layout"}
                 )
                 self.assertRegex(body["time"], r"^\d{2}:\d{2}$")
                 self.assertRegex(
