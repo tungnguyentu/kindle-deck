@@ -62,7 +62,14 @@ input, select { width: 100%; min-height: 44px; padding: 8px 12px; background: va
 .kinds span { display: block; text-align: center; padding: 9px; border: 1px solid var(--soft); border-radius: 6px; background: var(--field) }
 .kinds input:checked + span { background: var(--ink); color: var(--panel); border-color: var(--ink); font-weight: 600 }
 .kinds input:focus-visible + span { outline: 3px solid #3478c8; outline-offset: 2px }
-.icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; max-height: 160px; overflow: auto; padding: 4px }
+.icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; max-height: 214px; overflow: auto; padding: 4px; margin-top: 8px }
+.combo { position: relative }
+.combo::after { content: ""; position: absolute; right: 16px; top: 17px; width: 7px; height: 7px; border: solid var(--soft); border-width: 0 2px 2px 0; transform: rotate(45deg); pointer-events: none }
+.combo input { padding-right: 36px; text-overflow: ellipsis }
+.combo ul { position: absolute; z-index: 1; inset: calc(100% + 4px) 0 auto; max-height: 280px; overflow: auto; list-style: none; padding: 4px; background: var(--field); border: 1px solid var(--soft); border-radius: 6px; box-shadow: 0 6px 20px #0004 }
+.combo li { padding: 8px 10px; border-radius: 4px; cursor: pointer; overflow-wrap: anywhere }
+.combo li[aria-selected="true"] { background: var(--ink); color: var(--panel) }
+.combo .none { color: var(--soft); cursor: default }
 .icons button { aspect-ratio: 1; border: 1px solid var(--line); border-radius: 6px; background: #fff; display: grid; place-items: center; padding: 0 }
 .icons img { width: 26px }
 .icons [aria-pressed="true"] { background: #000 }
@@ -114,7 +121,10 @@ button:disabled { opacity: .45; cursor: default }
     </fieldset>
     <div>
       <label for="choice" id="choice-label"></label>
-      <select id="choice"></select>
+      <div class="combo" id="combo">
+        <input id="choice" role="combobox" aria-expanded="false" aria-controls="options" aria-autocomplete="list" spellcheck="false" placeholder="Gõ để tìm">
+        <ul id="options" role="listbox" aria-labelledby="choice-label" hidden></ul>
+      </div>
       <input id="value" aria-labelledby="choice-label" aria-describedby="value-hint" spellcheck="false" maxlength="500">
       <p class="hint" id="value-hint"></p>
     </div>
@@ -124,7 +134,9 @@ button:disabled { opacity: .45; cursor: default }
     </div>
     <fieldset>
       <legend>Biểu tượng</legend>
+      <input id="icon-search" type="search" aria-label="Tìm biểu tượng" placeholder="Tìm, ví dụ: bot, nhạc, lịch" spellcheck="false">
       <div class="icons" id="icons"></div>
+      <p class="hint" id="no-icon" hidden>Không có biểu tượng nào khớp.</p>
       <p class="hint" id="shown"></p>
     </fieldset>
     <div class="row">
@@ -144,16 +156,6 @@ button:disabled { opacity: .45; cursor: default }
 
 <script nonce="{{nonce}}">
 const $ = id => document.getElementById(id)
-const ICON_NAMES = {
-  app: 'Ứng dụng', bell: 'Chuông', bolt: 'Tia sét', browser: 'Quả địa cầu', calendar: 'Lịch', chat: 'Trò chuyện',
-  close: 'Dấu nhân', cloud: 'Mây', code: 'Mã nguồn', file: 'Tài liệu', fog: 'Sương mù', folder: 'Thư mục',
-  game: 'Trò chơi', headphones: 'Tai nghe', heart: 'Trái tim', home: 'Ngôi nhà', link: 'Liên kết', lock: 'Ổ khóa',
-  mail: 'Thư', mic_mute: 'Tắt mic', monitor: 'Màn hình', moon: 'Mặt trăng', music: 'Nốt nhạc', next: 'Tiếp theo',
-  play_pause: 'Phát và dừng', power: 'Nguồn', previous: 'Trước đó', rain: 'Mưa', rotate: 'Xoay', screenshot: 'Máy ảnh',
-  search: 'Tìm kiếm', settings: 'Cài đặt', snow: 'Tuyết', star: 'Ngôi sao', storm: 'Dông', sun: 'Mặt trời',
-  terminal: 'Terminal', video: 'Video', volume_down: 'Giảm âm', volume_up: 'Tăng âm', workspace: 'Workspace',
-  workspace_1: 'Workspace 1', workspace_2: 'Workspace 2',
-}
 const HINTS = {
   builtin: ['Chức năng', ''],
   app: ['Ứng dụng', ''],
@@ -170,7 +172,13 @@ const el = (tag, props = {}, ...children) => {
   node.append(...children)
   return node
 }
-const icon = name => el('img', { src: `/icons/${name}.svg`, alt: '' })
+const icon = name => el('img', { loading: 'lazy', src: `/icons/${name}.svg`, alt: '' })
+// Search ignores case and Vietnamese marks. Every typed word must match.
+const plain = text => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+const matches = (item, query, start = '') => {
+  const text = ' ' + plain(`${item.label} ${item.keywords || ''} ${item.value || item.name}`)
+  return plain(query).split(' ').every(word => text.includes(start + word))
+}
 const nameOf = key => config.layouts.find(item => item.key === key).name
 
 function say(text, error = false) {
@@ -285,25 +293,55 @@ async function watchKindle() {
 
 const focusTile = i => $('deck').querySelectorAll('button')[i]?.focus()
 
+const choices = () => ({ builtin: config.builtins, app: config.apps })[buttons[selected]?.type]
+
+// The searchable list: shown holds the items on the screen, active is the marked one.
+let shown = [], active = -1
+
+function openOptions(query = '') {
+  const rank = item => matches(item, query, ' ') ? 0 : 1 // matches at the start of a word come first
+  shown = choices().filter(item => matches(item, query)).sort((a, b) => rank(a) - rank(b))
+  $('options').replaceChildren(...shown.map((item, i) => el('li', { id: `option-${i}`, role: 'option', textContent: item.label, onclick: () => choose(item) })))
+  if (!shown.length) $('options').append(el('li', { className: 'none', textContent: 'Không tìm thấy' }))
+  $('options').hidden = false
+  $('choice').setAttribute('aria-expanded', true)
+  mark(query ? 0 : shown.findIndex(item => item.value === buttons[selected].value))
+}
+
+function closeOptions() {
+  $('options').hidden = true
+  $('choice').setAttribute('aria-expanded', false)
+  $('choice').removeAttribute('aria-activedescendant')
+}
+
+function mark(index) {
+  active = shown.length ? Math.max(0, Math.min(index, shown.length - 1)) : -1
+  shown.forEach((item, i) => $(`option-${i}`).setAttribute('aria-selected', i === active))
+  if (active < 0) return $('choice').removeAttribute('aria-activedescendant')
+  $('choice').setAttribute('aria-activedescendant', `option-${active}`)
+  $(`option-${active}`).scrollIntoView({ block: 'nearest' })
+}
+
+function choose(item) {
+  edit({ value: item.value, label: item.label.slice(0, config.max_label), ...(item.icon && { icon: item.icon }) })
+}
+
 function drawPanel() {
   const button = buttons[selected]
   $('panel').hidden = !button
   if (!button) return
   $('heading').textContent = `Nút ${selected + 1}`
   for (const radio of $('kinds').querySelectorAll('input')) radio.checked = radio.value === button.type
-  const list = button.type === 'builtin' ? config.builtins : button.type === 'app' ? config.apps : null
+  const list = choices()
   $('choice-label').textContent = HINTS[button.type][0]
   $('choice-label').htmlFor = list ? 'choice' : 'value'
   $('value-hint').textContent = HINTS[button.type][1]
-  $('choice').hidden = !list
+  $('combo').hidden = !list
   $('value').hidden = !!list
   if (list) {
-    const options = list.map(item => el('option', { value: item.value, textContent: item.label }))
-    if (!list.some(item => item.value === button.value)) {
-      options.unshift(el('option', { value: button.value, textContent: button.value ? `${button.value} (không còn cài)` : 'Chọn…' }))
-    }
-    $('choice').replaceChildren(...options)
-    $('choice').value = button.value
+    const chosen = list.find(item => item.value === button.value)
+    closeOptions()
+    $('choice').value = chosen ? chosen.label : button.value && `${button.value} (không còn cài)`
   } else if ($('value').value !== button.value) $('value').value = button.value
   if ($('name').value !== button.label) $('name').value = button.label
   for (const node of $('icons').children) node.setAttribute('aria-pressed', node.dataset.icon === button.icon)
@@ -350,10 +388,33 @@ $('kinds').onchange = event => {
     edit({ type, value: first.value, label: first.label, icon: first.icon })
   } else edit({ type, value: '', label: '', icon: { app: 'app', url: 'link', command: 'bolt' }[type] })
 }
-$('choice').onchange = event => {
-  const list = buttons[selected].type === 'app' ? config.apps : config.builtins
-  const item = list.find(entry => entry.value === event.target.value)
-  if (item) edit({ value: item.value, label: item.label.slice(0, config.max_label), ...(item.icon && { icon: item.icon }) })
+$('options').onmousedown = event => event.preventDefault() // the field keeps the focus
+$('choice').onclick = () => { if ($('options').hidden) { $('choice').select(); openOptions() } }
+$('choice').oninput = event => openOptions(event.target.value)
+$('choice').onblur = drawPanel // an unfinished search goes back to the saved choice
+$('choice').onkeydown = event => {
+  const open = !$('options').hidden
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault()
+    if (open) mark(active + (event.key === 'ArrowDown' ? 1 : -1))
+    else openOptions()
+  } else if (event.key === 'Enter') {
+    event.preventDefault()
+    if (!open) openOptions()
+    else if (shown[active]) choose(shown[active])
+  } else if (event.key === 'Escape' && open) {
+    event.preventDefault()
+    drawPanel()
+  }
+}
+$('icon-search').oninput = event => {
+  config.icons.forEach((item, i) => { $('icons').children[i].hidden = !matches(item, event.target.value, ' ') })
+  $('no-icon').hidden = !!$('icons').querySelector('button:not([hidden])')
+}
+$('icon-search').onkeydown = event => {
+  if (event.key !== 'Enter') return
+  event.preventDefault()
+  if (event.target.value) $('icons').querySelector('button:not([hidden])')?.click()
 }
 $('value').oninput = event => edit({ value: event.target.value })
 $('value').onchange = () => {
@@ -417,8 +478,7 @@ fetch('/api/config').then(response => response.json()).then(data => {
   $('tabs').append(...data.layouts.map(item => el('label', {}, el('input', { type: 'radio', name: 'layout', value: item.key }), el('span', { textContent: item.name }))))
   show(kindle?.layout || 'deck')
   $('name').maxLength = data.max_label
-  $('icons').append(...data.icons.map(name => {
-    const label = ICON_NAMES[name] || name
+  $('icons').append(...data.icons.map(({ name, label }) => {
     const node = el('button', { type: 'button', title: label, ariaLabel: label, onclick: () => edit({ icon: name }) }, icon(name))
     node.dataset.icon = name
     return node

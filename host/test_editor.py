@@ -73,6 +73,11 @@ class ButtonTests(unittest.TestCase):
             self.store.mark_seen(unknown)
             self.assertIsNone(self.store.kindle()["layout"])
 
+    def test_icon_list_matches_the_files(self):
+        names = [icon["name"] for icon in buttons.ICON_LIST]
+        self.assertEqual(sorted(names), sorted(path.stem for path in buttons.ICON_DIR.glob("*.svg")))
+        self.assertTrue(all(icon["label"] for icon in buttons.ICON_LIST))
+
     def test_builtin_icons_exist(self):
         for name, (label, icon) in buttons.BUILTINS.items():
             self.assertIn(icon, buttons.ICONS, name)
@@ -188,7 +193,7 @@ class EditorTests(unittest.TestCase):
         config = json.loads(self.request("GET", "/api/config")[1])
         self.assertEqual(config["buttons"], buttons.DEFAULTS)
         self.assertEqual(config["apps"], [{"value": "a.desktop", "label": "A"}])
-        for name in config["icons"]:
+        for name in [icon["name"] for icon in config["icons"]]:
             self.assertEqual(self.request("GET", f"/icons/{name}.svg")[0].status, 200)
 
     def test_save_and_error_position(self):

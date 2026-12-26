@@ -50,23 +50,19 @@ local MAX_BODY_BYTES = 256
 local IGNORE_TAPS_AFTER_REQUEST = 0.2
 local EARLY_POLL_DELAY = 1
 
--- Every icon file shipped in icons/. Names from the network are never a path.
-local ICON_NAMES = {
-    app = true, bell = true, bolt = true, browser = true, calendar = true,
-    chat = true, close = true, cloud = true, code = true, file = true,
-    fog = true, folder = true, game = true, headphones = true, heart = true,
-    home = true, link = true, lock = true, mail = true, mic_mute = true,
-    monitor = true, moon = true, music = true, next = true, play_pause = true,
-    power = true, previous = true, rain = true, rotate = true, screenshot = true,
-    search = true, settings = true, snow = true, star = true, storm = true,
-    sun = true, terminal = true, video = true, volume_down = true, volume_up = true,
-    workspace = true, workspace_1 = true, workspace_2 = true,
-}
-
 local RESERVED_BUTTON_IDS = { rotate = true, close = true, menu = true }
 
+-- An icon is known when its file is in icons/. A name from the network is never a path.
+local ICON_DIR = (debug.getinfo(1, "S").source:match("^@(.+/)") or "./") .. "icons/"
+local known_icons = {}
 local function valid_icon_name(name)
-    return type(name) == "string" and ICON_NAMES[name] == true
+    if type(name) ~= "string" or not name:match("^[a-z0-9_]+$") then return false end
+    if known_icons[name] == nil then
+        local file = io.open(ICON_DIR .. name .. ".svg", "r")
+        if file then file:close() end
+        known_icons[name] = file ~= nil
+    end
+    return known_icons[name]
 end
 
 local ERROR_BY_STATUS = {
@@ -83,6 +79,7 @@ local ERROR_BY_STATUS = {
 
 -- Pure helpers (also exercised by test_logic.lua).
 local PURE = {}
+PURE.valid_icon_name = valid_icon_name
 
 function PURE.parse_config(raw)
     if type(raw) ~= "table" then return nil end
@@ -1501,7 +1498,6 @@ local KindleDeck = WidgetContainer:extend{
 
 KindleDeck.pure = PURE
 KindleDeck.CONFIG_ERROR_MESSAGE = CONFIG_ERROR_MESSAGE
-KindleDeck.ICON_NAMES = ICON_NAMES
 
 function KindleDeck:loadConfig()
     self.config = nil

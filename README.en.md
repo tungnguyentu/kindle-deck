@@ -38,6 +38,8 @@ A button does one of four things: control the PC (volume, music, workspaces, scr
 
 Each layout has its own buttons. Select a layout in the top row, then edit its buttons. To change the layout on the Kindle, tap the time.
 
+There are 240 icons, such as robots, AI and the logos of well-known applications. You can search the functions, the applications and the icons. The page is in Vietnamese, and most icons also have English search words.
+
 - The Stream Deck layout has up to 10 buttons. The other layouts have up to 6.
 - The Combined layout shows only the button names. The three large buttons of the Music player layout show only the icons.
 
@@ -139,3 +141,5 @@ luajit tools/preview.lua clock landscape /tmp/clock.png
 ```
 
 The last command draws one layout to a PNG file. It needs Pillow, `rsvg-convert` and the Noto Sans font. The sizes of all layouts are in `kindledeck.koplugin/kindledeck_layouts.lua`. After you change that file, run `luajit tools/export_layouts.lua > host/layouts.json`, so that the button page draws the new layout.
+
+Most icons are from [Tabler Icons](https://tabler.io/icons), under the MIT license (`kindledeck.koplugin/icons/LICENSE-tabler-icons`). The logos belong to their owners. To add an icon, put a 24x24 SVG file in `kindledeck.koplugin/icons/`, add a line to `host/icons.json`, and run `./deploy.sh`.

@@ -36,11 +36,12 @@ class EditorHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args: Any) -> None:
         logging.getLogger("kindle_deck").debug("editor " + fmt, *args)
 
-    def _send(self, status: int, body: bytes, content_type: str, policy: str = "default-src 'none'") -> None:
+    def _send(self, status: int, body: bytes, content_type: str, policy: str = "default-src 'none'",
+              cache: str = "no-store") -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy", policy + "; frame-ancestors 'none'")
         self.end_headers()
@@ -77,13 +78,14 @@ class EditorHandler(BaseHTTPRequestHandler):
                     for key, (label, icon) in buttons.BUILTINS.items()
                 ],
                 "apps": self.server.apps(),
-                "icons": buttons.ICONS,
+                "icons": buttons.ICON_LIST,
                 "max_label": buttons.MAX_LABEL,
             })
         elif self.path == "/api/kindle":
             self._json(200, self.server.store.kindle())
         elif self.path.startswith("/icons/") and self.path[7:-4] in buttons.ICONS and self.path.endswith(".svg"):
-            self._send(200, (buttons.ICON_DIR / self.path[7:]).read_bytes(), "image/svg+xml")
+            self._send(200, (buttons.ICON_DIR / self.path[7:]).read_bytes(), "image/svg+xml",
+                       cache="max-age=3600")
         else:
             self._json(404, {"error": "Không tìm thấy"})
 

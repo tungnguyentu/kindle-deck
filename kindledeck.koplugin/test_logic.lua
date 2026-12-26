@@ -1572,28 +1572,16 @@ check(screen_state.rotation_mode == 2, "requestClose restores original rotation 
 end
 
 -- ---------------------------------------------------------------------------
--- ICON_NAMES equals the shipped icon files: no missing icon and no stray name.
+-- Icons are known by their file, and a name can never leave icons/.
 -- ---------------------------------------------------------------------------
 do
-local files = {}
-local pipe = io.popen("ls '" .. dir .. "icons'")
-check(pipe ~= nil, "icons directory listable")
-for name in pipe:lines() do
-    local base = name:match("^(.+)%.svg$")
-    if base then files[base] = true end
+for _, name in ipairs{ "app", "robot", "workspace_1", "wifi" } do
+    check(pure.valid_icon_name(name) == true, "shipped icon is known: " .. name)
 end
-pipe:close()
-local file_count, name_count = 0, 0
-for base in pairs(files) do
-    file_count = file_count + 1
-    check(plugin.ICON_NAMES[base] == true, "shipped icon is in ICON_NAMES: " .. base)
+for _, name in ipairs{ "no_such_icon", "", "../icons/app", "icons/app", "app.svg", "APP" } do
+    check(pure.valid_icon_name(name) == false, "icon name refused: " .. name)
 end
-for name in pairs(plugin.ICON_NAMES) do
-    name_count = name_count + 1
-    check(files[name] == true, "ICON_NAMES entry has an icon file: " .. name)
-end
-check(file_count > 0 and file_count == name_count, "ICON_NAMES equals icons/ file count")
-check(plugin.ICON_NAMES.app == true, "app fallback icon is known")
+check(pure.valid_icon_name(nil) == false and pure.valid_icon_name(5) == false, "icon name type checked")
 end
 
 -- ---------------------------------------------------------------------------

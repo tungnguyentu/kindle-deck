@@ -36,6 +36,8 @@ Mỗi nút làm được một trong bốn việc: điều khiển máy (âm lư
 
 Mỗi mẫu có bộ nút riêng. Chọn mẫu ở hàng trên cùng rồi sửa nút của mẫu đó. Để đổi mẫu trên Kindle, chạm vào giờ.
 
+Có 240 biểu tượng, gồm robot, AI và logo của các ứng dụng quen thuộc. Danh sách chức năng, ứng dụng và biểu tượng đều có ô tìm kiếm, gõ có dấu hay không dấu đều được.
+
 - Mẫu Stream Deck có tối đa 10 nút, các mẫu khác có tối đa 6 nút.
 - Mẫu Kết hợp chỉ hiện tên nút. Ba nút lớn của mẫu Trình phát nhạc chỉ hiện biểu tượng.
 
@@ -135,3 +137,5 @@ luajit tools/preview.lua clock landscape /tmp/clock.png
 ```
 
 Lệnh cuối vẽ một mẫu ra ảnh PNG. Lệnh này cần Pillow, `rsvg-convert` và font Noto Sans. Số đo của các mẫu nằm trong `kindledeck.koplugin/kindledeck_layouts.lua`. Sau khi sửa file đó, chạy `luajit tools/export_layouts.lua > host/layouts.json` để trang tùy chỉnh nút vẽ đúng.
+
+Phần lớn biểu tượng lấy từ [Tabler Icons](https://tabler.io/icons), giấy phép MIT (`kindledeck.koplugin/icons/LICENSE-tabler-icons`). Logo thuộc về chủ sở hữu của chúng. Để thêm biểu tượng, đặt file SVG 24x24 vào `kindledeck.koplugin/icons/`, thêm một dòng vào `host/icons.json`, rồi chạy `./deploy.sh`.

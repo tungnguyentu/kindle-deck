@@ -15,7 +15,9 @@ from urllib.parse import urlsplit
 
 CONFIG_FILE = Path.home() / ".config/kindle-deck/buttons.json"
 ICON_DIR = Path(__file__).resolve().parent.parent / "kindledeck.koplugin/icons"
-ICONS = tuple(sorted(path.stem for path in ICON_DIR.glob("*.svg")))
+# In the order of the editor page, with Vietnamese names and search words.
+ICON_LIST = json.loads((Path(__file__).resolve().parent / "icons.json").read_text("utf-8"))
+ICONS = frozenset(icon["name"] for icon in ICON_LIST)
 MAX_LABEL = 40
 MAX_VALUE = 500
 
