@@ -29,21 +29,28 @@ button { cursor: pointer }
 :focus-visible { outline: 3px solid #3478c8; outline-offset: 2px }
 
 .kindle { background: var(--bezel); padding: 18px; border-radius: 12px }
-.deck { background: #fff; color: #000; aspect-ratio: 4 / 3; padding: 3%; display: grid; grid-template: repeat(3, 1fr) / repeat(4, 1fr); gap: 1.6%; list-style: none; border-radius: 2px }
-.deck li { min-width: 0; min-height: 0; position: relative }
-.tile { width: 100%; height: 100%; border: 2px solid #000; border-radius: 12px; background: #fff; color: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 6px; font-weight: 700; font-size: 15px; line-height: 1.35 }
-.tile img { width: 38%; max-width: 64px }
-.tile span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.tile[aria-pressed="true"] { background: #000; color: #fff }
-.tile[aria-pressed="true"] img { filter: invert(1) }
-.tile.live { background: #000; color: #fff; cursor: default }
-.tile.live strong { font-size: 32px; line-height: 1.1 }
-.tile.empty { border-style: dashed; border-color: #777; color: #444; font-weight: 400 }
-.tile.bad { outline: 4px solid #a3170f; outline-offset: 2px }
-.over .tile { outline: 4px solid #3478c8; outline-offset: 2px }
-.num { position: absolute; top: 6px; left: 10px; font-size: 13px; font-weight: 700; color: #555; pointer-events: none }
-.tile[aria-pressed="true"] + .num { color: #ddd }
-.under { margin-top: 14px }
+.screen { background: #fff; color: #000; aspect-ratio: 4 / 3; position: relative; container-type: inline-size; list-style: none; border-radius: 2px; overflow: hidden }
+.screen svg { position: absolute; inset: 0; width: 100%; height: 100%; font-weight: 700 }
+.screen li { position: absolute }
+.tile { width: 100%; height: 100%; border: max(2px, .25cqw) solid #000; background: #fff; color: #000; display: flex; align-items: center; justify-content: center; gap: 1.5cqw; padding: 0 .75cqw; font-weight: 700; line-height: 1.35 }
+.tile.stack { flex-direction: column; gap: 1.2cqw }
+.tile.list { justify-content: flex-start; padding-left: 1.6cqw }
+.tile.list img + span { margin-left: 1cqw }
+.tile.inverted { background: #000; color: #fff }
+.tile.inverted img { filter: invert(1) }
+.tile span { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.tile img { flex: none }
+.tile.empty { border-style: dashed; border-color: #777; color: #444; font-weight: 400; justify-content: center }
+.tile[aria-pressed="true"] { outline: 4px solid #3478c8; outline-offset: 1px }
+.tile.bad { outline: 4px solid #a3170f; outline-offset: 1px }
+.over .tile { outline: 4px dashed #3478c8; outline-offset: 1px }
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px }
+.tabs label { position: relative; font-weight: 400 }
+.tabs input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; opacity: 0; cursor: pointer }
+.tabs span { display: block; padding: 9px 14px; border: 1px solid var(--soft); border-radius: 6px }
+.tabs input:checked + span { background: var(--ink); color: var(--panel); border-color: var(--ink); font-weight: 600 }
+.tabs input:focus-visible + span { outline: 3px solid #3478c8; outline-offset: 2px }
+.state { max-width: none; margin-bottom: 10px }
 
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 20px; display: grid; gap: 18px }
 .panel label, legend { font-weight: 600; display: block; margin-bottom: 6px; padding: 0 }
@@ -76,21 +83,22 @@ button:disabled { opacity: .45; cursor: default }
 @media (max-width: 560px) {
   body { padding: 20px 14px 190px }
   .kindle { padding: 10px }
-  .tile { font-size: 11px; border-radius: 8px; gap: 2px }
-  .tile.live strong { font-size: 18px }
-  .num { display: none }
 }
 </style>
 
 <header>
   <h1>Tùy chỉnh nút</h1>
-  <p>Chọn một ô để sửa. Kéo thả để đổi chỗ.</p>
+  <p>Chọn mẫu, rồi chọn một ô để sửa. Kéo thả để đổi chỗ. Mỗi mẫu có bộ nút riêng.</p>
 </header>
 
 <main>
   <section aria-label="Các nút trên Kindle">
-    <div class="kindle"><ol class="deck" id="deck"></ol></div>
-    <p class="hint under">Mẫu Stream Deck hiện cả 10 nút. Mẫu Trình phát nhạc hiện nút 4 đến 6. Các mẫu khác hiện nút 1 đến 6.</p>
+    <fieldset>
+      <legend hidden>Mẫu màn hình</legend>
+      <div class="tabs" id="tabs"></div>
+    </fieldset>
+    <p class="hint state" id="kindle"></p>
+    <div class="kindle"><ol class="screen" id="deck"></ol></div>
   </section>
 
   <form class="panel" id="panel" autocomplete="off">
@@ -117,6 +125,7 @@ button:disabled { opacity: .45; cursor: default }
     <fieldset>
       <legend>Biểu tượng</legend>
       <div class="icons" id="icons"></div>
+      <p class="hint" id="shown"></p>
     </fieldset>
     <div class="row">
       <button type="button" class="plain" id="earlier">Lên trước</button>
@@ -151,35 +160,87 @@ const HINTS = {
   url: ['Địa chỉ web', 'Ví dụ: https://youtube.com'],
   command: ['Lệnh', 'Ví dụ: ~/bin/backup.sh --nhanh. Lệnh chạy trực tiếp, nên các ký hiệu | > && không có tác dụng.'],
 }
-let config, buttons = [], saved = [], selected = 0, dragged = null, badIndex = null
+// edited and saved hold { layout key: buttons }. buttons is the list of the layout on the page.
+let config, edited = {}, saved = {}, layout, buttons = [], selected = 0, dragged = null, bad = null
+let kindle = null, savedAt = null
 
-const copy = list => list.map(button => ({ ...button }))
-const changed = () => JSON.stringify(buttons) !== JSON.stringify(saved)
+const changed = () => JSON.stringify(edited) !== JSON.stringify(saved)
 const el = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props)
   node.append(...children)
   return node
 }
 const icon = name => el('img', { src: `/icons/${name}.svg`, alt: '' })
+const nameOf = key => config.layouts.find(item => item.key === key).name
 
 function say(text, error = false) {
   $('status').textContent = text
   $('status').className = error ? 'error' : ''
 }
 
+function show(key, index = 0) {
+  layout = config.layouts.find(item => item.key === key)
+  buttons = edited[key]
+  selected = Math.max(0, Math.min(index, buttons.length - 1))
+  $('tabs').querySelector(`[value="${key}"]`).checked = true
+}
+
+// The fixed parts of the layout, at the positions the Kindle uses (800 x 600).
+function drawBackground() {
+  const node = (tag, attributes) => {
+    const result = document.createElementNS('http://www.w3.org/2000/svg', tag)
+    for (const [key, value] of Object.entries(attributes)) result.setAttribute(key, value)
+    return result
+  }
+  const svg = node('svg', { viewBox: '0 0 800 600', 'aria-hidden': 'true' })
+  const outline = ({ x, y, w, h }, color = 'black') => svg.append(node('rect', { x: x + 1, y: y + 1, width: w - 2, height: h - 2, fill: 'none', stroke: color, 'stroke-width': 2 }))
+  const image = (name, x, y, size) => svg.append(node('image', { href: `/icons/${name}.svg`, x, y, width: size, height: size }))
+  const write = (text, x, y, size, align, color = 'black') => {
+    const label = node('text', { x, y, 'font-size': size, fill: color, 'text-anchor': { left: 'start', center: 'middle', right: 'end' }[align] })
+    label.textContent = text
+    svg.append(label)
+  }
+  for (const item of layout.items) {
+    const { type, x, y, w, h, size, color } = item
+    if (type === 'rect') svg.append(node('rect', { x, y, width: w, height: h, rx: item.radius, fill: color }))
+    if (type === 'border') outline(item)
+    if (type === 'icon') image(item.name, x, y, size)
+    if (type === 'text') write(item.text, x + { left: 0, center: w / 2, right: w }[item.align], y, size, item.align, color)
+    if (type === 'bar') {
+      outline(item, color)
+      svg.append(node('rect', { x, y, width: w * item.percent / 100, height: h, fill: color }))
+    }
+    if (type === 'button' && item.id) { // rotate and close
+      outline(item)
+      const pair = item.icon && item.label
+      if (item.icon) image(item.icon, x + (w - item.icon_size) / 2 - (pair ? 34 : 0), y + (h - item.icon_size) / 2, item.icon_size)
+      if (item.label) write(item.label, x + w / 2 + (pair ? 16 : 0), y + h / 2 + size * .36, size, 'center')
+    }
+  }
+  return svg
+}
+
 function drawDeck() {
-  const cells = []
-  const live = (big, small) => el('li', {}, el('div', { className: 'tile live' }, el('strong', { textContent: big }), el('span', { textContent: small })))
-  for (let i = 0; i < config.max_buttons; i++) {
-    const button = buttons[i]
-    const tile = el('button', { type: 'button', className: 'tile' })
+  const cells = layout.items.filter(item => item.slot).sort((a, b) => a.slot - b.slot).map(item => {
+    const i = item.slot - 1, button = buttons[i]
+    const tile = el('button', { type: 'button', className: `tile ${item.mode}` })
     const cell = el('li', {}, tile)
+    Object.assign(cell.style, { left: `${item.x / 8}%`, top: `${item.y / 6}%`, width: `${item.w / 8}%`, height: `${item.h / 6}%` })
+    Object.assign(tile.style, { fontSize: `${(item.size || 18) / 8}cqw`, borderRadius: `${item.radius / 8}cqw` })
     if (button) {
-      tile.append(icon(button.icon), el('span', { textContent: button.label || 'Chưa có tên' }))
+      const label = button.label || 'Chưa có tên'
+      if (item.icon) {
+        const image = icon(button.icon)
+        image.style.width = `${item.icon_size / 8}cqw`
+        tile.append(image)
+      }
+      if (item.label) tile.append(el('span', { textContent: label }))
+      tile.classList.toggle('inverted', !!item.inverted)
+      tile.setAttribute('aria-label', `Nút ${i + 1}: ${label}`)
+      tile.title = label
       tile.setAttribute('aria-pressed', i === selected)
-      tile.classList.toggle('bad', i === badIndex)
+      tile.classList.toggle('bad', bad?.layout === layout.key && bad.index === i)
       tile.onclick = () => { selected = i; draw(); focusTile(i) }
-      cell.append(el('span', { className: 'num', textContent: i + 1, ariaHidden: 'true' }))
       cell.draggable = true
       cell.ondragstart = event => { dragged = i; event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', '') }
       cell.ondragend = () => { dragged = null }
@@ -192,11 +253,34 @@ function drawDeck() {
       tile.disabled = i !== buttons.length
       tile.onclick = add
     }
-    cells.push(cell)
+    return cell
+  })
+  $('deck').replaceChildren(drawBackground(), ...cells)
+}
+
+// Tells what the Kindle really shows, so that "saved" is never mistaken for "on the screen".
+function drawKindle() {
+  const received = kindle && savedAt !== null && kindle.age * 1000 < performance.now() - savedAt
+  let text
+  if (!kindle || kindle.age > 90) text = 'Kindle chưa kết nối. Hãy mở Kindle Deck trên Kindle.'
+  else if (!kindle.layout) text = 'Kindle đang chạy bản cũ nên chưa nhận được nút. Hãy thoát KOReader rồi mở lại.'
+  else {
+    text = `Kindle đang hiện mẫu ${nameOf(kindle.layout)}.`
+    if (kindle.layout !== layout.key) text += ` Để xem mẫu ${layout.name}, chạm vào giờ trên Kindle rồi chọn mẫu.`
   }
-  cells.splice(0, 0, live('09:41', 'CN, 27/12'))
-  cells.splice(4, 0, live('11°', 'Trời quang'))
-  $('deck').replaceChildren(...cells)
+  $('kindle').textContent = text
+  if (savedAt === null || changed()) return
+  if (received && kindle.layout) { savedAt = null; say('Đã lưu. Kindle đã nhận nút mới.') }
+  else if (received) { savedAt = null; say('Đã lưu, nhưng Kindle đang chạy bản cũ. Hãy thoát KOReader rồi mở lại.', true) }
+  else if (performance.now() - savedAt > 90000) say('Đã lưu, nhưng Kindle chưa nhận. Hãy mở Kindle Deck trên Kindle.', true)
+}
+
+async function watchKindle() {
+  try {
+    kindle = await (await fetch('/api/kindle')).json()
+    drawKindle()
+  } catch { /* the service restarts: try again */ }
+  setTimeout(watchKindle, 3000)
 }
 
 const focusTile = i => $('deck').querySelectorAll('button')[i]?.focus()
@@ -225,17 +309,20 @@ function drawPanel() {
   for (const node of $('icons').children) node.setAttribute('aria-pressed', node.dataset.icon === button.icon)
   $('earlier').disabled = selected === 0
   $('later').disabled = selected === buttons.length - 1
+  const slot = layout.items.find(item => item.slot === selected + 1)
+  $('shown').textContent = !slot.icon ? 'Mẫu này chỉ hiện tên nút, không hiện biểu tượng.' : !slot.label ? 'Ô này chỉ hiện biểu tượng, không hiện tên nút.' : ''
 }
 
 function draw() {
   drawDeck()
   drawPanel()
+  drawKindle()
   $('save').disabled = $('undo').disabled = !changed()
 }
 
 function edit(values) {
-  Object.assign(buttons[selected], values)
-  badIndex = null
+  if (values) Object.assign(buttons[selected], values)
+  bad = null
   say(changed() ? 'Có thay đổi chưa lưu.' : '')
   draw()
 }
@@ -244,7 +331,7 @@ function move(from, to) {
   if (to < 0 || to >= buttons.length) return
   buttons.splice(to, 0, ...buttons.splice(from, 1))
   selected = to
-  edit({})
+  edit()
 }
 
 function add() {
@@ -252,7 +339,7 @@ function add() {
   const free = config.builtins.find(item => !used.has('builtin' + item.value))
   buttons.push({ type: 'builtin', value: free.value, label: free.label, icon: free.icon })
   selected = buttons.length - 1
-  edit({})
+  edit()
   $('choice').focus()
 }
 
@@ -281,13 +368,19 @@ $('later').onclick = () => move(selected, selected + 1)
 $('remove').onclick = () => {
   buttons.splice(selected, 1)
   selected = Math.max(0, Math.min(selected, buttons.length - 1))
-  badIndex = null
+  bad = null
   say('Đã xóa nút. Bấm Lưu để áp dụng.')
   draw()
   focusTile(selected)
 }
-$('undo').onclick = () => { buttons = copy(saved); selected = 0; badIndex = null; say('Đã bỏ thay đổi.'); draw() }
-$('reset').onclick = () => { buttons = copy(config.defaults); selected = 0; edit({}); if (changed()) say('Đã đưa về nút mặc định. Bấm Lưu để áp dụng.') }
+$('undo').onclick = () => { edited = structuredClone(saved); show(layout.key); bad = null; say('Đã bỏ thay đổi.'); draw() }
+$('reset').onclick = () => {
+  edited[layout.key] = structuredClone(config.defaults[layout.key])
+  show(layout.key)
+  edit()
+  if (changed()) say(`Đã đưa mẫu ${layout.name} về nút mặc định. Bấm Lưu để áp dụng.`)
+}
+$('tabs').onchange = event => { show(event.target.value); draw() }
 $('save').onclick = save
 
 async function save() {
@@ -295,16 +388,18 @@ async function save() {
   $('save').disabled = true
   say('Đang lưu…')
   try {
-    const response = await fetch('/api/buttons', { method: 'PUT', body: JSON.stringify(buttons) })
+    const response = await fetch('/api/buttons', { method: 'PUT', body: JSON.stringify(edited) })
     const result = await response.json()
     if (response.ok) {
-      saved = copy(result.buttons)
-      buttons = copy(saved)
-      say('Đã lưu. Kindle cập nhật trong khoảng 30 giây.')
+      saved = result.buttons
+      edited = structuredClone(saved)
+      show(layout.key, selected)
+      savedAt = performance.now()
+      say('Đã lưu. Đang chờ Kindle nhận, tối đa khoảng 30 giây…')
     } else {
-      badIndex = result.index ?? null
-      if (badIndex !== null) selected = badIndex
-      say(badIndex === null ? result.error : `Nút ${badIndex + 1}: ${result.error}.`, true)
+      bad = result.layout && result.index !== null ? result : null
+      if (bad) show(bad.layout, bad.index)
+      say(bad ? `Mẫu ${layout.name}, nút ${bad.index + 1}: ${result.error}.` : result.error, true)
     }
   } catch {
     say('Không lưu được vì dịch vụ Kindle Deck không trả lời.', true)
@@ -317,7 +412,10 @@ addEventListener('beforeunload', event => { if (changed()) event.preventDefault(
 fetch('/api/config').then(response => response.json()).then(data => {
   config = data
   saved = data.buttons
-  buttons = copy(saved)
+  edited = structuredClone(saved)
+  kindle = data.kindle
+  $('tabs').append(...data.layouts.map(item => el('label', {}, el('input', { type: 'radio', name: 'layout', value: item.key }), el('span', { textContent: item.name }))))
+  show(kindle?.layout || 'deck')
   $('name').maxLength = data.max_label
   $('icons').append(...data.icons.map(name => {
     const label = ICON_NAMES[name] || name
@@ -326,6 +424,7 @@ fetch('/api/config').then(response => response.json()).then(data => {
     return node
   }))
   draw()
+  setTimeout(watchKindle, 3000)
 }).catch(() => say('Không tải được danh sách nút.', true))
 </script>
 </html>

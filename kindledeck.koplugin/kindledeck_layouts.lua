@@ -20,8 +20,10 @@ local CONTROLS = {
     rotate = { id = "rotate", icon = "rotate", label = "Xoay" },
     close = { id = "close", icon = "close", label = "Thoát" },
 }
--- Used until the server sends its own list. Layouts with six buttons show the first six.
+-- Every layout has its own button list. This is how many buttons each one can show.
+M.slots = { combined = 6, clock = 6, deck = 10, music = 6, weather = 6, dark = 6 }
 M.max_buttons = 10
+-- Used until the server sends its own lists, see M.default_set.
 M.default_buttons = {
     { id = "play_pause", icon = "play_pause", label = "Phát/Dừng" },
     { id = "volume_down", icon = "volume_down", label = "Giảm âm" },
@@ -34,6 +36,16 @@ M.default_buttons = {
     { id = "screenshot", icon = "screenshot", label = "Chụp màn hình" },
     { id = "lock", icon = "lock", label = "Khóa máy" },
 }
+-- The first three music buttons are the large controls.
+local MUSIC_ORDER = { 2, 1, 3, 4, 5, 6 }
+function M.default_set(key)
+    local set = {}
+    for i = 1, M.slots[key] or M.slots[M.order[1]] do
+        set[i] = M.default_buttons[key == "music" and MUSIC_ORDER[i] or i]
+    end
+    return set
+end
+
 local MARGIN, GAP = 24, 12
 local floor = math.floor
 
@@ -199,10 +211,12 @@ function build.deck(b, W, H, landscape, buttons)
     end
 end
 
--- The large controls are fixed. The small row shows buttons 4 to 6.
+-- Buttons 1 to 3 are the large controls (icon only), 4 to 6 the small row.
 function build.music(b, W, H, landscape, buttons)
-    local down, play, up = M.default_buttons[2], M.default_buttons[1], M.default_buttons[3]
     local extra = { buttons[4], buttons[5], buttons[6] }
+    local function large(i, ...)
+        if buttons[i] then b.button(buttons[i], ...) end
+    end
     b.corner(W)
     if landscape then
         b.text("time", 24, 75, 170, 52)
@@ -211,9 +225,9 @@ function build.music(b, W, H, landscape, buttons)
         b.text("media_label", 24, 150, 752, 18, "center")
         b.text("media_title", 24, 222, 752, 60, "center")
         b.text("media_artist", 24, 270, 752, 26, "center")
-        b.button(down, 24, 306, 220, 176, 72, 0)
-        b.button(play, 256, 306, 288, 176, 96, 0, "stack", { inverted = true })
-        b.button(up, 556, 306, 220, 176, 72, 0)
+        large(1, 24, 306, 220, 176, 72, 0)
+        large(2, 256, 306, 288, 176, 96, 0, "stack", { inverted = true })
+        large(3, 556, 306, 220, 176, 72, 0)
         b.grid(extra, 3, 24, 496, 752, 80, 3, GAP, 32, 20, "row")
     else
         b.text("time", 24, 82, 360, 76)
@@ -222,9 +236,9 @@ function build.music(b, W, H, landscape, buttons)
         b.text("media_label", 24, 226, 552, 18, "center")
         b.text("media_title", 24, 294, 552, 52, "center")
         b.text("media_artist", 24, 342, 552, 26, "center")
-        b.button(down, 24, 400, 160, 200, 72, 0)
-        b.button(play, 196, 400, 208, 200, 104, 0, "stack", { inverted = true })
-        b.button(up, 416, 400, 160, 200, 72, 0)
+        large(1, 24, 400, 160, 200, 72, 0)
+        large(2, 196, 400, 208, 200, 104, 0, "stack", { inverted = true })
+        large(3, 416, 400, 160, 200, 72, 0)
         b.grid(extra, 3, 24, 614, 552, 162, 3, GAP, 48, 20)
     end
 end
@@ -297,7 +311,7 @@ end
 function M.build(key, width, height, buttons)
     if not build[key] then key = M.order[1] end
     local b = builder()
-    build[key](b, width, height, width > height, buttons or M.default_buttons)
+    build[key](b, width, height, width > height, buttons or M.default_set(key))
     return b.items, key
 end
 

@@ -15,7 +15,7 @@ from typing import Any
 import buttons
 
 PAGE = Path(__file__).resolve().parent / "editor.html"
-MAX_BODY = 32 * 1024
+MAX_BODY = 256 * 1024
 
 
 class EditorServer(ThreadingHTTPServer):
@@ -69,6 +69,8 @@ class EditorHandler(BaseHTTPRequestHandler):
         elif self.path == "/api/config":
             self._json(200, {
                 "buttons": self.server.store.load(),
+                "layouts": buttons.LAYOUTS,
+                "kindle": self.server.store.kindle(),
                 "defaults": buttons.DEFAULTS,
                 "builtins": [
                     {"value": key, "label": label, "icon": icon}
@@ -76,9 +78,10 @@ class EditorHandler(BaseHTTPRequestHandler):
                 ],
                 "apps": self.server.apps(),
                 "icons": buttons.ICONS,
-                "max_buttons": buttons.MAX_BUTTONS,
                 "max_label": buttons.MAX_LABEL,
             })
+        elif self.path == "/api/kindle":
+            self._json(200, self.server.store.kindle())
         elif self.path.startswith("/icons/") and self.path[7:-4] in buttons.ICONS and self.path.endswith(".svg"):
             self._send(200, (buttons.ICON_DIR / self.path[7:]).read_bytes(), "image/svg+xml")
         else:
@@ -100,7 +103,7 @@ class EditorHandler(BaseHTTPRequestHandler):
         try:
             saved = self.server.store.save(json.loads(self.rfile.read(int(length))))
         except buttons.InvalidButton as exc:
-            self._json(400, {"error": str(exc), "index": exc.index})
+            self._json(400, {"error": str(exc), "index": exc.index, "layout": exc.layout})
         except ValueError:
             self._json(400, {"error": "Dữ liệu không hợp lệ"})
         except OSError as exc:

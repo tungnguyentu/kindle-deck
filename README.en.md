@@ -34,11 +34,12 @@ To edit the buttons, open `http://127.0.0.1:8771` on the PC. Only that PC can op
 
 ![The page to edit the buttons](docs/images/editor.png)
 
-A button does one of four things: control the PC (volume, music, workspaces, screen lock), open an application, open a web page, or run a command. You set the name and the icon, and you drag a button to move it. You can have up to 10 buttons. After you click "Lưu" (Save), the Kindle updates in about 30 seconds.
+A button does one of four things: control the PC (volume, music, workspaces, screen lock), open an application, open a web page, or run a command. You set the name and the icon, and you drag a button to move it. After you click "Lưu" (Save), the Kindle updates in about 30 seconds, and the page tells you when the Kindle has the new buttons.
 
-- The Stream Deck layout shows all 10 buttons.
-- The Music player layout shows buttons 4 to 6. Its three large buttons are fixed.
-- The other layouts show buttons 1 to 6.
+Each layout has its own buttons. Select a layout in the top row, then edit its buttons. To change the layout on the Kindle, tap the time.
+
+- The Stream Deck layout has up to 10 buttons. The other layouts have up to 6.
+- The Combined layout shows only the button names. The three large buttons of the Music player layout show only the icons.
 
 A command runs directly, not in a shell, so symbols such as `|`, `>` and `&&` have no effect. If you need them, write a script and let the button run the script. The list is saved in `~/.config/kindle-deck/buttons.json`.
 
@@ -137,4 +138,4 @@ The previous version stays on the Kindle in `/mnt/us/kindledeck-previous`.
 luajit tools/preview.lua clock landscape /tmp/clock.png
 ```
 
-The last command draws one layout to a PNG file. It needs Pillow, `rsvg-convert` and the Noto Sans font. The sizes of all layouts are in `kindledeck.koplugin/kindledeck_layouts.lua`.
+The last command draws one layout to a PNG file. It needs Pillow, `rsvg-convert` and the Noto Sans font. The sizes of all layouts are in `kindledeck.koplugin/kindledeck_layouts.lua`. After you change that file, run `luajit tools/export_layouts.lua > host/layouts.json`, so that the button page draws the new layout.

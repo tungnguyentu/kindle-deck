@@ -747,11 +747,11 @@ http_stub.response_code = 200
 http_stub.response_body = '{"time":"09:41"}'
 rapidjson_stub.decoded = { time = "09:41" }
 http_stub.requests = {}
-local got_state, got_err = live:fetchState()
+local got_state, got_err = live:fetchState("clock")
 check(got_state ~= nil and got_err == nil, "GET success with config")
 local get_req = http_stub.requests[1]
 check(get_req and get_req.method == "GET", "GET method")
-check(get_req.url == "http://192.168.1.10:8770/state", "GET url")
+check(get_req.url == "http://192.168.1.10:8770/state?layout=clock", "GET url with layout")
 check(get_req.headers["Authorization"] == "Bearer " .. TEST_TOKEN, "GET Authorization header")
 check(get_req.proxy_field == nil, "no per-request proxy field")
 check(get_req.observed_proxy == nil, "http.PROXY nil during request")
@@ -1480,6 +1480,9 @@ for i, child in ipairs(old_menu_children) do
 end
 check(mv.state.time == "09:41" and mv.conn_text == "Đã kết nối", "layout switch keeps state/footer")
 check(active_task_count() == 1 and ui_state.active_tasks[mv.poll_task] == true, "layout switch keeps one poll timer")
+check(ui_state.schedule_log[#ui_state.schedule_log].fn == mv.poll_task
+    and ui_state.schedule_log[#ui_state.schedule_log].delay == 1,
+    "layout switch schedules early poll for the PC")
 check(#ui_state.set_dirty_calls == 1 and ui_state.set_dirty_calls[1].mode == "full"
     and ui_state.repaint_calls == 1, "layout switch does one full refresh")
 -- Verify new layout paint works and appears has no status item + strip hidden when connected.
@@ -1607,28 +1610,41 @@ local function button_list(cleaned)
 end
 
 -- Absent, null, or non-table means "old server": nil so the defaults apply.
-check(pure.normalize_state({ time = "09:41" }, NULL).buttons == nil, "absent buttons is nil")
-check(pure.normalize_state({ buttons = NULL }, NULL).buttons == nil, "null buttons is nil")
-check(pure.normalize_state({ buttons = "bad" }, NULL).buttons == nil, "string buttons is nil")
-check(pure.normalize_state({ buttons = 7 }, NULL).buttons == nil, "number buttons is nil")
-check(pure.normalize_state({ buttons = true }, NULL).buttons == nil, "boolean buttons is nil")
+check(pure.normalize_state({ time = "09:41" }, NULL).layouts == nil, "absent layouts is nil")
+check(pure.normalize_state({ layouts = NULL }, NULL).layouts == nil, "null layouts is nil")
+check(pure.normalize_state({ layouts = "bad" }, NULL).layouts == nil, "string layouts is nil")
+check(pure.normalize_state({ layouts = 7 }, NULL).layouts == nil, "number layouts is nil")
+check(pure.normalize_state({ layouts = true }, NULL).layouts == nil, "boolean layouts is nil")
 check(button_list(nil) == nil, "clean_buttons nil")
 check(button_list(NULL) == nil, "clean_buttons null sentinel")
+check(pure.clean_button_sets(nil, NULL) == nil, "clean_button_sets nil")
+check(pure.clean_button_sets(NULL, NULL) == nil, "clean_button_sets null sentinel")
+check(pure.clean_button_sets("bad", NULL) == nil, "clean_button_sets non-table")
 
--- An empty array is valid and means no buttons.
-local empty = pure.normalize_state({ buttons = {} }, NULL).buttons
-check(type(empty) == "table" and #empty == 0, "empty buttons array kept")
+-- Old single list is dropped and no longer normalized.
+local old_shape = pure.normalize_state({
+    buttons = { { id = "old_btn", label = "Cũ", icon = "bell" } },
+}, NULL)
+check(old_shape.buttons == nil, "old buttons field dropped")
+check(old_shape.layouts == nil, "old buttons do not become layouts")
+
+-- An empty entry list is valid and means no buttons for that layout.
+local empty_state = pure.normalize_state({ layouts = { deck = {} } }, NULL)
+check(type(empty_state.layouts) == "table" and type(empty_state.layouts.deck) == "table"
+    and #empty_state.layouts.deck == 0, "empty layout list kept")
 
 -- Valid entries keep order; icon falls back to app when unknown/missing.
 local cleaned = pure.normalize_state({
-    buttons = {
-        { id = "custom_1", label = "Một", icon = "bell" },
-        { id = "custom_2", label = "Hai" },
-        { id = "custom_3", label = "Ba", icon = "not_an_icon" },
-        { id = "custom_4", label = "Bốn", icon = "rotate" },
-        { id = "custom_5", label = "Năm", icon = NULL },
+    layouts = {
+        deck = {
+            { id = "custom_1", label = "Một", icon = "bell" },
+            { id = "custom_2", label = "Hai" },
+            { id = "custom_3", label = "Ba", icon = "not_an_icon" },
+            { id = "custom_4", label = "Bốn", icon = "rotate" },
+            { id = "custom_5", label = "Năm", icon = NULL },
+        },
     },
-}, NULL).buttons
+}, NULL).layouts.deck
 check(#cleaned == 5, "valid buttons kept")
 check(ids(cleaned) == "custom_1,custom_2,custom_3,custom_4,custom_5", "button order preserved")
 check(cleaned[1].label == "Một" and cleaned[1].icon == "bell", "button fields kept")
@@ -1637,50 +1653,72 @@ check(cleaned[2].icon == "app" and cleaned[3].icon == "app"
 
 -- Malformed entries, reserved ids, repeated ids and bad labels are dropped.
 local filtered = pure.normalize_state({
-    buttons = {
-        "not a table",
-        { id = "Bad", label = "upper", icon = "bell" },
-        { id = "ok_id", label = "One", icon = "bell" },
-        { id = "ok_id", label = "Duplicate", icon = "sun" },
-        { id = "rotate", label = "reserved rotate", icon = "rotate" },
-        { id = "close", label = "reserved close", icon = "close" },
-        { id = "menu", label = "reserved menu", icon = "app" },
-        { id = "bad_label", label = string.rep("a", 161), icon = "bell" },
-        { id = "ok_id2", label = "", icon = "bell" },
-        { id = "ok_id3", label = "Three", icon = "unknown_icon" },
+    layouts = {
+        deck = {
+            "not a table",
+            { id = "Bad", label = "upper", icon = "bell" },
+            { id = "ok_id", label = "One", icon = "bell" },
+            { id = "ok_id", label = "Duplicate", icon = "sun" },
+            { id = "rotate", label = "reserved rotate", icon = "rotate" },
+            { id = "close", label = "reserved close", icon = "close" },
+            { id = "menu", label = "reserved menu", icon = "app" },
+            { id = "bad_label", label = string.rep("a", 161), icon = "bell" },
+            { id = "ok_id2", label = "", icon = "bell" },
+            { id = "ok_id3", label = "Three", icon = "unknown_icon" },
+        },
     },
-}, NULL).buttons
+}, NULL).layouts.deck
 check(ids(filtered) == "ok_id,ok_id3", "malformed/reserved/duplicate dropped")
 check(filtered[1].label == "One" and filtered[2].icon == "app", "surviving entries cleaned")
 
 -- Id and label boundary rules.
 local bounds = pure.normalize_state({
-    buttons = {
-        { id = string.rep("a", 32), label = string.rep("b", 160), icon = "bell" },
-        { id = string.rep("a", 33), label = "too long id", icon = "bell" },
-        { id = "has-hyphen", label = "bad id", icon = "bell" },
-        { id = "has space", label = "bad id", icon = "bell" },
-        { id = "", label = "empty id", icon = "bell" },
-        { id = 5, label = "numeric id", icon = "bell" },
-        { id = NULL, label = "null id", icon = "bell" },
-        { id = "bad_label_type", label = 12, icon = "bell" },
-        { id = "bad_label_null", label = NULL, icon = "bell" },
-        { id = "a_b_9", label = "ok", icon = "bell" },
+    layouts = {
+        deck = {
+            { id = string.rep("a", 32), label = string.rep("b", 160), icon = "bell" },
+            { id = string.rep("a", 33), label = "too long id", icon = "bell" },
+            { id = "has-hyphen", label = "bad id", icon = "bell" },
+            { id = "has space", label = "bad id", icon = "bell" },
+            { id = "", label = "empty id", icon = "bell" },
+            { id = 5, label = "numeric id", icon = "bell" },
+            { id = NULL, label = "null id", icon = "bell" },
+            { id = "bad_label_type", label = 12, icon = "bell" },
+            { id = "bad_label_null", label = NULL, icon = "bell" },
+            { id = "a_b_9", label = "ok", icon = "bell" },
+        },
     },
-}, NULL).buttons
+}, NULL).layouts.deck
 check(ids(bounds) == string.rep("a", 32) .. ",a_b_9", "id/label boundaries enforced")
 check(bounds[1].label == string.rep("b", 160), "160-byte label kept")
 
--- At most ten buttons survive, in order.
+-- Each layout is capped at its own slot count.
 local many = {}
 for i = 1, 12 do
     many[i] = { id = "many_" .. i, label = "M" .. i, icon = "app" }
 end
-local capped = pure.normalize_state({ buttons = many }, NULL).buttons
-check(#capped == 10, "buttons capped at ten")
-check(capped[1].id == "many_1" and capped[10].id == "many_10", "first ten kept in order")
+local cap_sets = pure.clean_button_sets({ deck = many, clock = many, music = many }, NULL)
+check(#cap_sets.deck == Layouts.slots.deck and Layouts.slots.deck == 10, "deck capped at its slots")
+check(#cap_sets.clock == Layouts.slots.clock and Layouts.slots.clock == 6, "clock capped at its slots")
+check(#cap_sets.music == Layouts.slots.music and Layouts.slots.music == 6, "music capped at its slots")
+check(cap_sets.deck[1].id == "many_1" and cap_sets.deck[10].id == "many_10", "deck first ten kept in order")
+check(cap_sets.clock[6].id == "many_6", "clock first six kept in order")
 check(ids(pure.clean_buttons(many)) ~= nil and #pure.clean_buttons(many) == Layouts.max_buttons,
-    "clean cap matches Layouts.max_buttons")
+    "clean cap matches Layouts.max_buttons without a layout key")
+check(#pure.clean_buttons(many, NULL, "clock") == Layouts.slots.clock, "clean list capped by layout key")
+
+-- Only known layout keys survive; bad lists are ignored.
+local mixed = pure.clean_button_sets({
+    deck = { { id = "deck_ok", label = "OK", icon = "bell" } },
+    clock = "not a list",
+    music = NULL,
+    bogus = { { id = "bogus_btn", label = "No", icon = "bell" } },
+    weather = {},
+}, NULL)
+local mixed_keys = {}
+for key in pairs(mixed) do mixed_keys[#mixed_keys + 1] = key end
+table.sort(mixed_keys)
+check(table.concat(mixed_keys, ",") == "deck,weather", "only known layout keys with valid lists kept")
+check(ids(mixed.deck) == "deck_ok" and #mixed.weather == 0, "valid layout entries cleaned")
 end
 
 -- ---------------------------------------------------------------------------
@@ -1711,20 +1749,16 @@ for _, key in ipairs(Layouts.order) do
             local buttons = make_buttons(count)
             local items, resolved = Layouts.build(key, width, height, buttons)
             check(resolved == key, "buttons build layout " .. key)
-            local expected
-            if key == "music" then
-                expected = {}
-                for i = 4, math.min(count, 6) do expected[#expected + 1] = buttons[i] end
-            else
-                expected = {}
-                local cap = (key == "deck") and 10 or 6
-                for i = 1, math.min(count, cap) do expected[#expected + 1] = buttons[i] end
-            end
+            local expected = {}
+            local cap = Layouts.slots[key] or 6
+            for i = 1, math.min(count, cap) do expected[#expected + 1] = buttons[i] end
             local painted = custom_items(items)
             check(#painted == #expected, "custom button count " .. key .. " " .. width .. " " .. count)
             for i, item in ipairs(painted) do
                 local expected_icon = (item.icon_size and item.icon_size > 0) and expected[i].icon or nil
-                check(item.id == expected[i].id and item.label == expected[i].label
+                local expected_label = expected[i].label
+                if key == "music" and i <= 3 then expected_label = nil end
+                check(item.id == expected[i].id and item.label == expected_label
                     and item.icon == expected_icon, "custom button content " .. key .. " " .. count .. " #" .. i)
                 if item.icon then
                     local path = dir .. "icons/" .. item.icon .. ".svg"
@@ -1738,11 +1772,6 @@ for _, key in ipairs(Layouts.order) do
                 if item.type == "button" then all_buttons[#all_buttons + 1] = item end
             end
             local fixed_allowed = { rotate = true, close = true }
-            if key == "music" then
-                fixed_allowed.play_pause = true
-                fixed_allowed.volume_down = true
-                fixed_allowed.volume_up = true
-            end
             local fixed_count = 0
             for _, item in ipairs(all_buttons) do
                 if not (type(item.id) == "string" and item.id:match("^cbtn_%d+$")) then
@@ -1750,8 +1779,7 @@ for _, key in ipairs(Layouts.order) do
                     check(fixed_allowed[item.id] == true, "only controls are fixed buttons " .. key)
                 end
             end
-            local expected_fixed = (key == "deck") and 0
-                or (key == "music" and 5 or 2)
+            local expected_fixed = (key == "deck") and 0 or 2
             check(fixed_count == expected_fixed, "fixed buttons " .. key .. " " .. width .. " " .. count)
             for i, b in ipairs(all_buttons) do
                 check(rect_inside(b, width, height), "button inside screen " .. key .. " " .. width .. " " .. count)
@@ -1767,7 +1795,7 @@ end
 end
 
 -- ---------------------------------------------------------------------------
--- Buttons cache on open: cleaned cache used; bad caches fall back to defaults.
+-- Button sets cache on open: cleaned per-layout caches used; bad data defaults.
 -- ---------------------------------------------------------------------------
 do
 local function open_with_cache(cache)
@@ -1775,7 +1803,7 @@ local function open_with_cache(cache)
     reset_ui()
     reset_screen(0)
     settings_state.values["kindledeck_layout"] = "deck"
-    if cache ~= nil then settings_state.values["kindledeck_buttons"] = cache end
+    if cache ~= nil then settings_state.values["kindledeck_button_sets"] = cache end
     local p = plugin:extend({ path = dir .. "no-such-plugin-dir" })
     p:showDeck()
     return p, p.view
@@ -1787,16 +1815,26 @@ local function count_painted_buttons(view)
     end
     return n
 end
+local function current_buttons(view)
+    return view.button_sets[view.layout_key] or Layouts.default_set(view.layout_key)
+end
+local function button_ids(list)
+    local out = {}
+    for i, b in ipairs(list or {}) do out[i] = b.id end
+    return table.concat(out, ",")
+end
 
 -- Valid cache entries are cleaned with the same rules and painted on open.
 local cp, cv = open_with_cache({
-    { id = "my_btn", label = "Nút của tôi", icon = "bell" },
-    { id = "rotate", label = "Bad", icon = "bell" },
-    { id = "my_btn", label = "Dup", icon = "sun" },
+    deck = {
+        { id = "my_btn", label = "Nút của tôi", icon = "bell" },
+        { id = "rotate", label = "Bad", icon = "bell" },
+        { id = "my_btn", label = "Dup", icon = "sun" },
+    },
 })
-check(#cv.buttons == 1 and cv.buttons[1].id == "my_btn"
-    and cv.buttons[1].label == "Nút của tôi" and cv.buttons[1].icon == "bell",
-    "open uses cleaned cached buttons")
+check(#cv.button_sets.deck == 1 and cv.button_sets.deck[1].id == "my_btn"
+    and cv.button_sets.deck[1].label == "Nút của tôi" and cv.button_sets.deck[1].icon == "bell",
+    "open uses cleaned cached set")
 local cached_entry = find_entry(cv, function(item) return item.type == "button" and item.id == "my_btn" end)
 check(cached_entry ~= nil, "cached button painted")
 check(cached_entry.label_widget and cached_entry.label_widget.text == "Nút của tôi", "cached label painted")
@@ -1806,44 +1844,73 @@ check(count_painted_buttons(cv) == 1, "only the cached button painted")
 cp:onCloseWidget()
 
 -- An empty cache list is a valid empty deck.
-local ep, ev = open_with_cache({})
-check(type(ev.buttons) == "table" and #ev.buttons == 0, "empty cached list opens empty")
+local ep, ev = open_with_cache({ deck = {} })
+check(type(ev.button_sets.deck) == "table" and #ev.button_sets.deck == 0, "empty cached list opens empty")
 check(count_painted_buttons(ev) == 0, "empty cached list paints no buttons")
 ep:onCloseWidget()
+
+-- A missing entry in the cache uses that layout's default list.
+local mp, mv = open_with_cache({
+    clock = { { id = "clock_only", label = "Đồng hồ", icon = "sun" } },
+})
+check(pure.buttons_equal(current_buttons(mv), Layouts.default_set("deck")),
+    "missing cached layout uses its default set")
+check(find_entry(mv, function(item) return item.type == "button" and item.id == "play_pause" end) ~= nil,
+    "missing cached layout paints default buttons")
+mp:onCloseWidget()
 
 -- Corrupt or non-table cache values fall back to the default buttons.
 local bad_caches = {
     "garbage", 42, true,
     { 1, 2, 3 },
-    { { id = "Bad", label = "x", icon = "bell" } },
-    { { id = "rotate", label = "reserved", icon = "bell" } },
-    { id = "map_not_array", label = "x", icon = "bell" },
+    { deck = { { id = "Bad", label = "x", icon = "bell" } } },
+    { deck = { { id = "rotate", label = "reserved", icon = "bell" } } },
+    { deck = "not a list" },
+    { deck = { 1, 2, 3 } },
+    { bogus = { { id = "bogus_btn", label = "x", icon = "bell" } } },
 }
 for i, bad_cache in ipairs(bad_caches) do
     local bp, bv = open_with_cache(bad_cache)
-    check(pure.buttons_equal(bv.buttons, Layouts.default_buttons), "bad cache defaults " .. i)
+    check(pure.buttons_equal(current_buttons(bv), Layouts.default_set("deck")), "bad cache defaults " .. i)
     local default_button = find_entry(bv, function(item)
         return item.type == "button" and item.id == "play_pause"
     end)
     check(default_button ~= nil, "bad cache paints defaults " .. i)
     bp:onCloseWidget()
 end
+
+-- Old cache key is ignored.
+reset_settings()
+reset_ui()
+reset_screen(0)
+settings_state.values["kindledeck_layout"] = "deck"
+settings_state.values["kindledeck_buttons"] = {
+    { id = "legacy_btn", label = "Cũ", icon = "bell" },
+}
+local op = plugin:extend({ path = dir .. "no-such-plugin-dir" })
+op:showDeck()
+check(pure.buttons_equal(current_buttons(op.view), Layouts.default_set("deck")),
+    "old cache key ignored")
+op:onCloseWidget()
 end
 
 -- ---------------------------------------------------------------------------
--- Poll button updates: old server defaults, empty list, one rebuild on change,
--- no rebuild when equal, failed poll keeps list, menu dialog handled on rebuild.
+-- Poll button sets: old server defaults, empty list, changes on screen/hidden,
+-- no rebuild when equal, failed poll keeps sets, dialog handled on rebuild.
 -- ---------------------------------------------------------------------------
 do
-local function raw_state(buttons, time)
+local function raw_state(layouts, time)
     local t = {
         time = time or "09:41", date = "Chủ Nhật, 27/12", date_short = "CN, 27/12",
         cpu = 18, ram = 49, disk = 90, weather = "11 °C · Trời quang",
         weather_detail = { temp = 11, text = "Trời quang", icon = "moon", days = {} },
         media = { title = "Morning Loop", artist = "Demo Artist", playing = true },
     }
-    if buttons ~= nil then t.buttons = buttons end
+    if layouts ~= nil then t.layouts = layouts end
     return t
+end
+local function current_buttons(view)
+    return view.button_sets[view.layout_key] or Layouts.default_set(view.layout_key)
 end
 local function button_ids(list)
     local out = {}
@@ -1858,7 +1925,8 @@ settings_state.values["kindledeck_layout"] = "deck"
 local pollp = plugin:extend({ path = dir .. "no-such-plugin-dir" })
 pollp:showDeck()
 local pv = pollp.view
-check(pure.buttons_equal(pv.buttons, Layouts.default_buttons), "open without cache uses defaults")
+check(pure.buttons_equal(current_buttons(pv), Layouts.default_set("deck")),
+    "open without cache uses defaults")
 attach_config(pollp, pv)
 pv:onShow()
 check(active_task_count() == 1, "poll timer started once")
@@ -1868,7 +1936,7 @@ pv.conn_text = "Đã kết nối"
 pv.action_error = nil
 pv:applyFooter()
 
--- Old server without "buttons": defaults are kept and nothing repaints.
+-- Old server without "layouts": defaults are kept and nothing repaints.
 http_stub.PROXY = SAVED_PROXY
 http_stub.mode = "success"
 http_stub.response_code = 200
@@ -1881,31 +1949,37 @@ local partial_before = pv.partial_count
 local writes_before = #settings_state.writes
 pv:poll()
 check(#http_stub.requests == 1, "old server poll GET once")
+check(http_stub.requests[1].url == "http://192.168.1.10:8770/state?layout=deck",
+    "poll request carries current layout")
 check(#ui_state.set_dirty_calls == 0 and ui_state.repaint_calls == 0, "old server defaults do not repaint")
 check(pv.partial_count == partial_before, "old server defaults keep partial counter")
-check(pure.buttons_equal(pv.buttons, Layouts.default_buttons), "old server uses defaults")
+check(pure.buttons_equal(current_buttons(pv), Layouts.default_set("deck")), "old server uses defaults")
 check(#settings_state.writes == writes_before, "old server defaults do not write cache")
 
--- Empty button array is valid and rebuilds once with a full refresh.
-rapidjson_stub.decoded = raw_state({})
+-- Empty list for the shown layout rebuilds once with a full refresh.
+rapidjson_stub.decoded = raw_state({ deck = {} })
 http_stub.requests = {}
 ui_state.set_dirty_calls = {}
 ui_state.repaint_calls = 0
 pv:poll()
-check(#http_stub.requests == 1, "empty list poll GET once")
+check(#http_stub.requests == 1, "empty layout list poll GET once")
 check(#ui_state.set_dirty_calls == 1 and ui_state.set_dirty_calls[1].mode == "full"
-    and ui_state.repaint_calls == 1, "empty list rebuilds once full")
+    and ui_state.repaint_calls == 1, "empty layout list rebuilds once full")
 check(pv.partial_count == 0, "rebuild resets partial counter")
-check(type(pv.buttons) == "table" and #pv.buttons == 0, "empty list stored on view")
+check(type(pv.button_sets.deck) == "table" and #pv.button_sets.deck == 0,
+    "empty layout list stored on view")
 local painted_buttons = 0
 for _, entry in ipairs(pv.paint_items or {}) do
     if entry.kind == "button" then painted_buttons = painted_buttons + 1 end
 end
-check(painted_buttons == 0, "empty list paints no buttons")
-check(#settings_state.writes == writes_before + 1, "empty list saved once")
-local saved_empty = settings_state.values["kindledeck_buttons"]
-check(type(saved_empty) == "table" and #saved_empty == 0, "empty list cache saved")
-check(settings_state.writes[#settings_state.writes].key == "kindledeck_buttons", "cache key saved")
+check(painted_buttons == 0, "empty layout list paints no buttons")
+check(#settings_state.writes == writes_before + 1, "empty layout list saved once")
+local saved_empty = settings_state.values["kindledeck_button_sets"]
+check(type(saved_empty) == "table" and type(saved_empty.deck) == "table" and #saved_empty.deck == 0,
+    "empty layout cache saved")
+check(settings_state.writes[#settings_state.writes].key == "kindledeck_button_sets", "sets key saved")
+check(type(saved_empty.clock) == "table" and #saved_empty.clock == Layouts.slots.clock,
+    "all sets saved with defaults for missing layouts")
 -- Polling the same empty list again changes nothing.
 ui_state.set_dirty_calls = {}
 ui_state.repaint_calls = 0
@@ -1916,12 +1990,12 @@ check(#http_stub.requests == 1, "equal empty list GET once")
 check(#ui_state.set_dirty_calls == 0 and ui_state.repaint_calls == 0, "equal empty list no repaint")
 check(#settings_state.writes == writes_empty, "equal empty list no cache write")
 
--- A different list updates the cache and rebuilds exactly once.
+-- A different list for the shown layout updates the cache and rebuilds once.
 local two_buttons = {
     { id = "poll_a", label = "A", icon = "bell" },
     { id = "poll_b", label = "B", icon = "bolt" },
 }
-rapidjson_stub.decoded = raw_state(two_buttons, "10:00")
+rapidjson_stub.decoded = raw_state({ deck = two_buttons }, "10:00")
 http_stub.requests = {}
 ui_state.set_dirty_calls = {}
 ui_state.repaint_calls = 0
@@ -1929,10 +2003,10 @@ pv:poll()
 check(#http_stub.requests == 1, "changed list poll GET once")
 check(#ui_state.set_dirty_calls == 1 and ui_state.set_dirty_calls[1].mode == "full"
     and ui_state.repaint_calls == 1, "changed list rebuilds once full")
-check(button_ids(pv.buttons) == "poll_a,poll_b", "changed list kept on view")
+check(button_ids(current_buttons(pv)) == "poll_a,poll_b", "changed list kept on view")
 check(#settings_state.writes == writes_empty + 1, "changed list cache saved once")
-local saved_two = settings_state.values["kindledeck_buttons"]
-check(button_ids(saved_two) == "poll_a,poll_b", "changed list cache content")
+local saved_two = settings_state.values["kindledeck_button_sets"]
+check(button_ids(saved_two.deck) == "poll_a,poll_b", "changed list cache content")
 check(find_entry(pv, function(item) return item.type == "button" and item.id == "poll_a" end) ~= nil,
     "new button painted")
 check(find_entry(pv, function(item) return item.type == "button" and item.id == "poll_b" end) ~= nil,
@@ -1948,17 +2022,43 @@ pv:poll()
 check(#http_stub.requests == 1, "equal list GET once")
 check(#ui_state.set_dirty_calls == 0 and ui_state.repaint_calls == 0, "equal list no rebuild/repaint")
 check(#settings_state.writes == writes_two, "equal list no cache write")
-check(button_ids(pv.buttons) == "poll_a,poll_b", "equal list keeps buttons")
+check(button_ids(current_buttons(pv)) == "poll_a,poll_b", "equal list keeps buttons")
 
--- A failed poll keeps the current list and does not rebuild.
+-- A change only in a hidden layout saves all sets without rebuilding.
+local hidden_clock = { { id = "clock_new", label = "Đồng hồ", icon = "sun" } }
+rapidjson_stub.decoded = raw_state({
+    deck = two_buttons,
+    clock = hidden_clock,
+}, "10:00")
+http_stub.requests = {}
+ui_state.set_dirty_calls = {}
+ui_state.repaint_calls = 0
+local children_before_hidden = collect_children(pv)
+pv:poll()
+check(#http_stub.requests == 1, "hidden layout change GET once")
+check(#settings_state.writes == writes_two + 1, "hidden layout change saves sets")
+check(button_ids(pv.button_sets.clock) == "clock_new", "hidden layout set stored on view")
+check(button_ids(settings_state.values["kindledeck_button_sets"].clock) == "clock_new",
+    "hidden layout set saved")
+check(#ui_state.set_dirty_calls == 0 and ui_state.repaint_calls == 0,
+    "hidden layout change does not rebuild or repaint")
+local children_after_hidden = collect_children(pv)
+check(#children_before_hidden == #children_after_hidden, "hidden layout change keeps children")
+for i, child in ipairs(children_before_hidden) do
+    check(children_after_hidden[i] == child, "hidden layout change keeps child ref " .. i)
+end
+check(button_ids(current_buttons(pv)) == "poll_a,poll_b", "shown layout keeps its buttons")
+
+-- A failed poll keeps the current sets and does not rebuild.
 http_stub.mode = "error"
 http_stub.requests = {}
 ui_state.set_dirty_calls = {}
 ui_state.repaint_calls = 0
+local writes_after_hidden = #settings_state.writes
 local children_before_fail = collect_children(pv)
 pv:poll()
 check(#http_stub.requests == 1, "failed poll GET once")
-check(button_ids(pv.buttons) == "poll_a,poll_b", "failed poll keeps buttons")
+check(button_ids(current_buttons(pv)) == "poll_a,poll_b", "failed poll keeps buttons")
 local children_after_fail = collect_children(pv)
 check(#children_before_fail == #children_after_fail, "failed poll keeps children")
 for i, child in ipairs(children_before_fail) do
@@ -1966,13 +2066,13 @@ for i, child in ipairs(children_before_fail) do
 end
 check(#ui_state.set_dirty_calls <= 1 and (not ui_state.set_dirty_calls[1]
     or ui_state.set_dirty_calls[1].mode ~= "full"), "failed poll never full rebuilds")
-check(#settings_state.writes == writes_two, "failed poll does not write cache")
+check(#settings_state.writes == writes_after_hidden, "failed poll does not write cache")
 
 -- A poll rebuild while the menu dialog is open closes the dialog cleanly.
 http_stub.mode = "success"
 http_stub.response_code = 200
 rapidjson_stub.decoded = raw_state({
-    { id = "menu_a", label = "A", icon = "star" },
+    deck = { { id = "menu_a", label = "A", icon = "star" } },
 }, "10:00")
 check(find_tap(pv, "menu"):onTap() == true, "menu opens before poll rebuild")
 local open_dialog = ui_state.shown_dialog
@@ -1994,8 +2094,79 @@ check(reopened ~= nil and reopened.closed == false and #reopened.buttons == #Lay
     "menu reopens usable after poll rebuild")
 pv:closeMenuDialog()
 check(reopened.closed == true, "reopened menu closes")
+
+-- A later answer without "layouts" returns every layout to its defaults.
+rapidjson_stub.decoded = raw_state(nil, "10:00")
+http_stub.requests = {}
+ui_state.set_dirty_calls = {}
+ui_state.repaint_calls = 0
+pv:poll()
+check(#ui_state.set_dirty_calls == 1 and ui_state.set_dirty_calls[1].mode == "full"
+    and ui_state.repaint_calls == 1, "missing layouts rebuilds to defaults once")
+check(pure.buttons_equal(current_buttons(pv), Layouts.default_set("deck")),
+    "missing layouts restores default deck")
+local saved_defaults = settings_state.values["kindledeck_button_sets"]
+check(pure.buttons_equal(saved_defaults.deck, Layouts.default_set("deck"))
+    and pure.buttons_equal(saved_defaults.clock, Layouts.default_set("clock")),
+    "missing layouts saves all default sets")
 pollp:onCloseWidget()
 check(active_task_count() == 0, "poll view close stops timer")
+end
+
+-- ---------------------------------------------------------------------------
+-- Layout switch paints that layout's own set and schedules an early poll.
+-- ---------------------------------------------------------------------------
+do
+reset_settings()
+reset_ui()
+reset_screen(0)
+settings_state.values["kindledeck_layout"] = "deck"
+settings_state.values["kindledeck_button_sets"] = {
+    deck = {
+        { id = "deck_btn", label = "Deck", icon = "bell" },
+        { id = "shared_btn", label = "Chung", icon = "star" },
+    },
+    clock = {
+        { id = "clock_btn", label = "Clock", icon = "sun" },
+    },
+}
+local swp = plugin:extend({ path = dir .. "no-such-plugin-dir" })
+swp:showDeck()
+local swv = swp.view
+attach_config(swp, swv)
+check(find_entry(swv, function(item) return item.type == "button" and item.id == "deck_btn" end) ~= nil,
+    "deck uses its own set")
+swv:onShow()
+local schedules_before_switch = #ui_state.schedule_log
+check(swv:setLayout("clock") == true, "setLayout clock succeeds")
+check(swv.layout_key == "clock", "layout switched to clock")
+check(find_entry(swv, function(item) return item.type == "button" and item.id == "clock_btn" end) ~= nil,
+    "clock paints its own set")
+check(find_entry(swv, function(item) return item.type == "button" and item.id == "deck_btn" end) == nil,
+    "deck buttons gone after switch")
+check(find_entry(swv, function(item) return item.type == "button" and item.id == "shared_btn" end) == nil,
+    "shared deck button gone after switch")
+check(#ui_state.schedule_log == schedules_before_switch + 1, "layout switch schedules one early poll")
+local early_switch = ui_state.schedule_log[#ui_state.schedule_log]
+check(early_switch.fn == swv.poll_task and early_switch.delay == 1,
+    "layout switch early poll uses EARLY_POLL_DELAY")
+http_stub.PROXY = SAVED_PROXY
+http_stub.mode = "success"
+http_stub.response_code = 200
+http_stub.requests = {}
+rapidjson_stub.decoded = {
+    time = "09:41",
+    layouts = {
+        clock = { { id = "clock_remote", label = "Mới", icon = "star" } },
+        deck = { { id = "deck_remote", label = "Deck", icon = "bell" } },
+    },
+}
+early_switch.fn()
+check(http_stub.requests[1] and http_stub.requests[1].url
+    == "http://192.168.1.10:8770/state?layout=clock", "early poll requests current layout")
+check(find_entry(swv, function(item) return item.type == "button" and item.id == "clock_remote" end) ~= nil,
+    "switched layout receives its updated set")
+swp:onCloseWidget()
 end
 
 -- ---------------------------------------------------------------------------
@@ -2006,9 +2177,11 @@ reset_settings()
 reset_ui()
 reset_screen(0)
 settings_state.values["kindledeck_layout"] = "deck"
-settings_state.values["kindledeck_buttons"] = {
-    { id = "custom_action", label = "Chạy", icon = "bell" },
-    { id = "second_one", label = "Hai", icon = "bolt" },
+settings_state.values["kindledeck_button_sets"] = {
+    deck = {
+        { id = "custom_action", label = "Chạy", icon = "bell" },
+        { id = "second_one", label = "Hai", icon = "bolt" },
+    },
 }
 local cmdp = plugin:extend({ path = dir .. "no-such-plugin-dir" })
 cmdp:showDeck()
@@ -2051,18 +2224,30 @@ reset_settings()
 reset_ui()
 reset_screen(0)
 settings_state.values["kindledeck_layout"] = "music"
-settings_state.values["kindledeck_buttons"] = {
-    { id = "first_btn", label = "Đầu", icon = "star" },
-    { id = "volume_down", label = "Giảm âm", icon = "volume_down" },
-    { id = "volume_up", label = "Tăng âm", icon = "volume_up" },
-    { id = "play_pause", label = "Phát lại", icon = "play_pause" },
-    { id = "extra_5", label = "Năm", icon = "sun" },
-    { id = "extra_6", label = "Sáu", icon = "moon" },
+settings_state.values["kindledeck_button_sets"] = {
+    music = {
+        { id = "first_btn", label = "Đầu", icon = "star" },
+        { id = "volume_down", label = "Giảm âm", icon = "volume_down" },
+        { id = "volume_up", label = "Tăng âm", icon = "volume_up" },
+        { id = "play_pause", label = "Phát lại", icon = "play_pause" },
+        { id = "extra_5", label = "Năm", icon = "sun" },
+        { id = "extra_6", label = "Sáu", icon = "moon" },
+    },
 }
 local dupm = plugin:extend({ path = dir .. "no-such-plugin-dir" })
 dupm:showDeck()
 local dview = dupm.view
 attach_config(dupm, dview)
+-- Set the list directly to bypass duplicate-id cleaning and exercise painting.
+dview.button_sets.music = {
+    { id = "first_btn", label = "Đầu", icon = "star" },
+    { id = "play_pause", label = "Phát lại", icon = "play_pause" },
+    { id = "volume_up", label = "Tăng âm", icon = "volume_up" },
+    { id = "play_pause", label = "Phát lại", icon = "play_pause" },
+    { id = "extra_5", label = "Năm", icon = "sun" },
+    { id = "extra_6", label = "Sáu", icon = "moon" },
+}
+dview:rebuild()
 local play_entries = {}
 for _, entry in ipairs(dview.paint_items or {}) do
     if entry.kind == "button" and entry.item.id == "play_pause" then
@@ -2074,7 +2259,7 @@ local big_entry, small_entry
 for _, entry in ipairs(play_entries) do
     if entry.item.inverted == true then big_entry = entry else small_entry = entry end
 end
-check(big_entry ~= nil and small_entry ~= nil, "music fixed and extra play buttons exist")
+check(big_entry ~= nil and small_entry ~= nil, "large and extra play buttons exist")
 check(big_entry.item.x ~= small_entry.item.x or big_entry.item.y ~= small_entry.item.y,
     "duplicate buttons have different rects")
 local dup_zone = nil
@@ -2127,8 +2312,10 @@ reset_settings()
 reset_ui()
 reset_screen(0)
 settings_state.values["kindledeck_layout"] = "deck"
-settings_state.values["kindledeck_buttons"] = {
-    { id = "gone_btn", label = "Cũ", icon = "bell" },
+settings_state.values["kindledeck_button_sets"] = {
+    deck = {
+        { id = "gone_btn", label = "Cũ", icon = "bell" },
+    },
 }
 local p404 = plugin:extend({ path = dir .. "no-such-plugin-dir" })
 p404:showDeck()
@@ -2166,16 +2353,19 @@ rapidjson_stub.decoded = {
     cpu = 18, ram = 49, disk = 90, weather = "11 °C · Trời quang",
     weather_detail = { temp = 11, text = "Trời quang", icon = "moon", days = {} },
     media = { title = "Morning Loop", artist = "Demo Artist", playing = true },
-    buttons = { { id = "fresh_btn", label = "Mới", icon = "star" } },
+    layouts = { deck = { { id = "fresh_btn", label = "Mới", icon = "star" } } },
 }
 http_stub.requests = {}
 ui_state.set_dirty_calls = {}
 ui_state.repaint_calls = 0
 early.fn()
 check(#http_stub.requests == 1, "early poll GET once")
+check(http_stub.requests[1].url == "http://192.168.1.10:8770/state?layout=deck",
+    "early poll requests current layout")
 check(#ui_state.set_dirty_calls == 1 and ui_state.set_dirty_calls[1].mode == "full"
     and ui_state.repaint_calls == 1, "early poll rebuilds once full")
-check(v404.buttons[1] and v404.buttons[1].id == "fresh_btn", "new list applied after early poll")
+local fresh_list = v404.button_sets[v404.layout_key] or Layouts.default_set(v404.layout_key)
+check(fresh_list[1] and fresh_list[1].id == "fresh_btn", "new list applied after early poll")
 check(find_entry(v404, function(item) return item.type == "button" and item.id == "fresh_btn" end) ~= nil,
     "new button painted after early poll")
 check(find_tap(v404, "gone_btn") == nil, "old button tap zone removed after early poll")

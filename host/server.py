@@ -19,7 +19,7 @@ import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import buttons
 from editor import EditorServer
@@ -335,7 +335,7 @@ def build_state(
         "weather": weather_text,
         "weather_detail": current,
         "media": read_media(runner),
-        "buttons": (store or buttons.ButtonStore()).for_kindle(),
+        "layouts": (store or buttons.ButtonStore()).for_kindle(),
     }
 
 
@@ -432,8 +432,10 @@ class DeckHandler(BaseHTTPRequestHandler):
             if not self._authorized():
                 self._error(401, AUTH_ERROR)
                 return
-            path = urlsplit(self.path).path
+            url = urlsplit(self.path)
+            path = url.path
             if self.command == "GET" and path == "/state":
+                self.server.store.mark_seen(parse_qs(url.query).get("layout", [None])[0])
                 self._handle_state()
             elif self.command == "POST" and path == "/action":
                 self._handle_action()

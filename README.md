@@ -32,11 +32,12 @@ Mở `http://127.0.0.1:8771` trên máy tính để sửa các nút. Trang này 
 
 ![Trang tùy chỉnh nút](docs/images/editor.png)
 
-Mỗi nút làm được một trong bốn việc: điều khiển máy (âm lượng, nhạc, workspace, khóa máy…), mở ứng dụng, mở trang web, hoặc chạy một lệnh. Bạn đặt tên, chọn biểu tượng và kéo thả để đổi chỗ, tối đa 10 nút. Sau khi bấm "Lưu", Kindle tự cập nhật trong khoảng 30 giây.
+Mỗi nút làm được một trong bốn việc: điều khiển máy (âm lượng, nhạc, workspace, khóa máy…), mở ứng dụng, mở trang web, hoặc chạy một lệnh. Bạn đặt tên, chọn biểu tượng và kéo thả để đổi chỗ. Sau khi bấm "Lưu", Kindle tự cập nhật trong khoảng 30 giây, và trang báo khi Kindle đã nhận.
 
-- Mẫu Stream Deck hiện cả 10 nút.
-- Mẫu Trình phát nhạc hiện nút 4 đến 6. Ba nút lớn của mẫu này cố định.
-- Các mẫu khác hiện nút 1 đến 6.
+Mỗi mẫu có bộ nút riêng. Chọn mẫu ở hàng trên cùng rồi sửa nút của mẫu đó. Để đổi mẫu trên Kindle, chạm vào giờ.
+
+- Mẫu Stream Deck có tối đa 10 nút, các mẫu khác có tối đa 6 nút.
+- Mẫu Kết hợp chỉ hiện tên nút. Ba nút lớn của mẫu Trình phát nhạc chỉ hiện biểu tượng.
 
 Lệnh chạy trực tiếp, không qua shell, nên các ký hiệu như `|`, `>` và `&&` không có tác dụng. Nếu cần chúng, bạn viết một script rồi cho nút chạy script đó. Danh sách nút được lưu ở `~/.config/kindle-deck/buttons.json`.
 
@@ -133,4 +134,4 @@ Bản trước được giữ ở `/mnt/us/kindledeck-previous` trên Kindle.
 luajit tools/preview.lua clock landscape /tmp/clock.png
 ```
 
-Lệnh cuối vẽ một mẫu ra ảnh PNG. Lệnh này cần Pillow, `rsvg-convert` và font Noto Sans. Số đo của các mẫu nằm trong `kindledeck.koplugin/kindledeck_layouts.lua`.
+Lệnh cuối vẽ một mẫu ra ảnh PNG. Lệnh này cần Pillow, `rsvg-convert` và font Noto Sans. Số đo của các mẫu nằm trong `kindledeck.koplugin/kindledeck_layouts.lua`. Sau khi sửa file đó, chạy `luajit tools/export_layouts.lua > host/layouts.json` để trang tùy chỉnh nút vẽ đúng.

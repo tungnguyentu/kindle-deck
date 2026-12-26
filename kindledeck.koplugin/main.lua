@@ -26,7 +26,7 @@ local ROTATION_UPRIGHT = Screen.DEVICE_ROTATED_UPRIGHT or 0
 local ROTATION_LANDSCAPE_CCW = Screen.DEVICE_ROTATED_COUNTER_CLOCKWISE or 3
 local LANDSCAPE_SETTING_KEY = "kindledeck_landscape"
 local LAYOUT_SETTING_KEY = "kindledeck_layout"
-local BUTTONS_SETTING_KEY = "kindledeck_buttons"
+local BUTTON_SETS_SETTING_KEY = "kindledeck_button_sets"
 local DEFAULT_LAYOUT = "combined"
 local CONNECTED_TEXT = "Đã kết nối"
 local STATUS_STRIP_HEIGHT = 24
@@ -135,11 +135,11 @@ end
 
 -- Returns a cleaned button list, or nil when the value is absent/null/not a table.
 -- An empty array stays a valid empty list (no buttons).
-function PURE.clean_buttons(raw, null_sentinel)
+function PURE.clean_buttons(raw, null_sentinel, layout_key)
     if is_null(raw, null_sentinel) or type(raw) ~= "table" then return nil end
     local cleaned = {}
     local seen = {}
-    local limit = Layouts.max_buttons or 10
+    local limit = (layout_key and Layouts.slots[layout_key]) or Layouts.max_buttons or 10
     for i, item in ipairs(raw) do
         if i > limit then break end
         if type(item) == "table" then
@@ -155,6 +155,19 @@ function PURE.clean_buttons(raw, null_sentinel)
     return cleaned
 end
 
+-- Returns a map of known layout key to cleaned button list, or nil when absent/null/not a table.
+function PURE.clean_button_sets(raw, null_sentinel)
+    if is_null(raw, null_sentinel) or type(raw) ~= "table" then return nil end
+    local sets = {}
+    for _, key in ipairs(Layouts.order) do
+        local list = raw[key]
+        if not is_null(list, null_sentinel) and type(list) == "table" then
+            sets[key] = PURE.clean_buttons(list, null_sentinel, key)
+        end
+    end
+    return sets
+end
+
 function PURE.buttons_equal(a, b)
     if type(a) ~= "table" or type(b) ~= "table" then return false end
     if #a ~= #b then return false end
@@ -168,34 +181,48 @@ function PURE.buttons_equal(a, b)
     return true
 end
 
-function PURE.buttons_from_settings(settings)
+function PURE.button_sets_from_settings(settings)
     if not settings then return nil end
     local ok, raw = pcall(function()
         if settings.readSetting then
-            return settings:readSetting(BUTTONS_SETTING_KEY)
+            return settings:readSetting(BUTTON_SETS_SETTING_KEY)
         end
         return nil
     end)
     if not ok or type(raw) ~= "table" then return nil end
-    local cleaned = PURE.clean_buttons(raw)
+    local cleaned = PURE.clean_button_sets(raw)
     if cleaned == nil then return nil end
-    -- A non-empty cache that keeps nothing is corrupt: fall back to the defaults.
-    if #cleaned == 0 and next(raw) ~= nil then return nil end
+    -- A non-empty cache list that keeps nothing is corrupt: use the defaults for it.
+    for key, list in pairs(cleaned) do
+        local original = raw[key]
+        if #list == 0 and type(original) == "table" and next(original) ~= nil then
+            cleaned[key] = nil
+        end
+    end
     return cleaned
 end
 
-function PURE.save_buttons_setting(settings, buttons)
+function PURE.save_button_sets_setting(settings, sets)
     if not settings then return false end
-    local cleaned = PURE.clean_buttons(buttons)
+    local cleaned = PURE.clean_button_sets(sets)
     if cleaned == nil then return false end
     local called, saved = pcall(function()
         if settings.saveSetting then
-            settings:saveSetting(BUTTONS_SETTING_KEY, cleaned)
+            settings:saveSetting(BUTTON_SETS_SETTING_KEY, cleaned)
             return true
         end
         return false
     end)
     return called and saved == true
+end
+
+-- Every layout resolves to its own list; a missing entry means the default set.
+function PURE.resolve_button_sets(sets)
+    local resolved = {}
+    for _, key in ipairs(Layouts.order) do
+        resolved[key] = (type(sets) == "table" and sets[key]) or Layouts.default_set(key)
+    end
+    return resolved
 end
 
 function PURE.normalize_state(raw, null_sentinel)
@@ -244,7 +271,7 @@ function PURE.normalize_state(raw, null_sentinel)
         end
         state.weather_detail = weather_detail
     end
-    state.buttons = PURE.clean_buttons(raw.buttons, null_sentinel)
+    state.layouts = PURE.clean_button_sets(raw.layouts, null_sentinel)
     return state
 end
 
@@ -624,8 +651,7 @@ function KindleDeckView:init()
     self.menu_dialog = nil
     self.poll_task = function() self:poll() end
     self.layout_key = PURE.layout_from_settings(current_reader_settings())
-    self.buttons = PURE.buttons_from_settings(current_reader_settings())
-        or Layouts.default_buttons
+    self.button_sets = PURE.button_sets_from_settings(current_reader_settings()) or {}
     self:buildItems()
     self:applyState(self.state)
     self:applyFooter()
@@ -726,8 +752,9 @@ function KindleDeckView:setEntryIcon(entry, name)
 end
 
 function KindleDeckView:buildItems()
+    local buttons = self.button_sets[self.layout_key] or Layouts.default_set(self.layout_key)
     local items, resolved_key = Layouts.build(self.layout_key, self.width, self.height,
-        self.buttons)
+        buttons)
     self.layout_key = resolved_key
     self.items = items
     self.paint_items = {}
@@ -1137,25 +1164,36 @@ function KindleDeckView:poll()
     end
     self.busy = true
     local ok, err = pcall(function()
-        local state, err_msg, is_net = self.plugin:fetchState()
+        local state, err_msg, is_net = self.plugin:fetchState(self.layout_key)
         ignore_pending_taps()
         local region = nil
         local rebuilt = false
         if state then
-            local desired = state.buttons
-            if desired == nil then desired = Layouts.default_buttons end
-            if not PURE.buttons_equal(self.buttons, desired) then
-                self.buttons = desired
-                PURE.save_buttons_setting(current_reader_settings(), desired)
+            local desired = PURE.resolve_button_sets(state.layouts)
+            local any_changed = false
+            for _, key in ipairs(Layouts.order) do
+                local current = self.button_sets[key] or Layouts.default_set(key)
+                if not PURE.buttons_equal(current, desired[key]) then
+                    any_changed = true
+                    break
+                end
+            end
+            local screen_changed = false
+            if any_changed then
+                local screen_list = self.button_sets[self.layout_key]
+                    or Layouts.default_set(self.layout_key)
+                screen_changed = not PURE.buttons_equal(screen_list, desired[self.layout_key])
+                self.button_sets = desired
+                PURE.save_button_sets_setting(current_reader_settings(), desired)
+            end
+            self.conn_text = CONNECTED_TEXT
+            self.action_error = nil
+            if screen_changed then
                 self.state = state
-                self.conn_text = CONNECTED_TEXT
-                self.action_error = nil
                 self:rebuild()
                 rebuilt = true
             else
                 region = PURE.union_rect(region, self:applyState(state))
-                self.conn_text = CONNECTED_TEXT
-                self.action_error = nil
             end
         else
             self.conn_text = is_net and "Mất kết nối" or (err_msg or "Lỗi máy chủ")
@@ -1265,6 +1303,7 @@ function KindleDeckView:setLayout(key)
         self:rebuild()
     end)
     if not ok then logger.err("KindleDeck layout:", err) end
+    self:startPolling(EARLY_POLL_DELAY)
     return true
 end
 
@@ -1586,11 +1625,12 @@ function KindleDeck:syncKeepAwake()
     if not ok then logger.warn("KindleDeck keepawake:", err) end
 end
 
-function KindleDeck:fetchState()
+function KindleDeck:fetchState(layout_key)
     if not self:hasConfig() then
         return nil, self.config_error or CONFIG_ERROR_MESSAGE, false
     end
-    local code, body, net_err = do_request(self, "GET", "/state")
+    if not PURE.valid_layout_key(layout_key) then layout_key = DEFAULT_LAYOUT end
+    local code, body, net_err = do_request(self, "GET", "/state?layout=" .. layout_key)
     if not code then
         return nil, PURE.network_message(net_err), true
     end

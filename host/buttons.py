@@ -1,4 +1,4 @@
-"""The user's button list: validation, storage and the command behind each button."""
+"""The user's buttons, one list per layout: validation, storage and the command behind each button."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import os
 import re
 import shlex
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -15,7 +16,6 @@ from urllib.parse import urlsplit
 CONFIG_FILE = Path.home() / ".config/kindle-deck/buttons.json"
 ICON_DIR = Path(__file__).resolve().parent.parent / "kindledeck.koplugin/icons"
 ICONS = tuple(sorted(path.stem for path in ICON_DIR.glob("*.svg")))
-MAX_BUTTONS = 10
 MAX_LABEL = 40
 MAX_VALUE = 500
 
@@ -36,23 +36,25 @@ BUILTINS: dict[str, tuple[str, str]] = {
         for n in range(1, 11)
     },
 }
-DEFAULT_IDS = (
-    "play_pause", "volume_down", "volume_up", "mic_mute", "workspace_1",
-    "workspace_2", "terminal", "browser", "screenshot", "lock",
-)
-DEFAULTS = [
-    {"type": "builtin", "value": name, "label": BUILTINS[name][0], "icon": BUILTINS[name][1]}
-    for name in DEFAULT_IDS
-]
+# Made from the plugin's own layout code by tools/export_layouts.lua.
+LAYOUTS = json.loads((Path(__file__).resolve().parent / "layouts.json").read_text("utf-8"))
+SLOTS: dict[str, int] = {layout["key"]: layout["slots"] for layout in LAYOUTS}
+DEFAULTS: dict[str, list[dict[str, str]]] = {
+    layout["key"]: [
+        {"type": "builtin", "value": name, "label": BUILTINS[name][0], "icon": BUILTINS[name][1]}
+        for name in layout["defaults"]
+    ]
+    for layout in LAYOUTS
+}
 DESKTOP_ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.@+-]*\.desktop")
 
 
 class InvalidButton(ValueError):
-    """The message is shown to the user. index is the position in the list, if known."""
+    """The message is shown to the user. layout and index tell where the button is, if known."""
 
-    def __init__(self, message: str, index: int | None = None) -> None:
+    def __init__(self, message: str, index: int | None = None, layout: str | None = None) -> None:
         super().__init__(message)
-        self.index = index
+        self.index, self.layout = index, layout
 
 
 def _text(value: Any, limit: int, name: str) -> str:
@@ -114,11 +116,11 @@ def button_id(button: dict[str, str]) -> str:
     return "c_" + digest[:16]
 
 
-def clean_buttons(raw: Any) -> list[dict[str, str]]:
+def clean_buttons(raw: Any, limit: int = max(SLOTS.values())) -> list[dict[str, str]]:
     if not isinstance(raw, list):
         raise InvalidButton("Danh sách nút không hợp lệ")
-    if len(raw) > MAX_BUTTONS:
-        raise InvalidButton(f"Chỉ được tối đa {MAX_BUTTONS} nút")
+    if len(raw) > limit:
+        raise InvalidButton(f"Chỉ được tối đa {limit} nút")
     result, seen = [], set()
     for index, item in enumerate(raw):
         try:
@@ -129,6 +131,28 @@ def clean_buttons(raw: Any) -> list[dict[str, str]]:
             raise InvalidButton(str(exc), index) from exc
         seen.add(button_id(button))
         result.append(button)
+    return result
+
+
+def clean_layouts(raw: Any) -> dict[str, list[dict[str, str]]]:
+    if not isinstance(raw, dict) or set(raw) != set(SLOTS):
+        raise InvalidButton("Danh sách mẫu không hợp lệ")
+    result = {}
+    for key, limit in SLOTS.items():
+        try:
+            result[key] = clean_buttons(raw[key], limit)
+        except InvalidButton as exc:
+            raise InvalidButton(str(exc), exc.index, key) from exc
+    return result
+
+
+def split_shared_list(shared: list[dict[str, str]]) -> dict[str, list[dict[str, str]]]:
+    """The first version of the file held one list for all layouts. Every layout keeps what it
+    showed then: the first buttons, or for music three fixed controls and buttons 4 to 6."""
+    result = {key: shared[:limit] for key, limit in SLOTS.items()}
+    fixed = DEFAULTS["music"][:3]
+    taken = {button_id(button) for button in fixed}
+    result["music"] = fixed + [b for b in shared[3:6] if button_id(b) not in taken]
     return result
 
 
@@ -146,34 +170,55 @@ class ButtonStore:
 
     def __init__(self, path: Path = CONFIG_FILE) -> None:
         self.path = path
+        self._seen: tuple[float, str | None] | None = None
 
-    def load(self) -> list[dict[str, str]]:
+    def load(self) -> dict[str, list[dict[str, str]]]:
         try:
-            return clean_buttons(json.loads(self.path.read_text("utf-8")))
+            raw = json.loads(self.path.read_text("utf-8"))
+            if isinstance(raw, list):
+                return split_shared_list(clean_buttons(raw))
         except (OSError, ValueError):  # missing or broken file: the defaults still work
             return DEFAULTS
+        result = {}
+        for key, limit in SLOTS.items():
+            try:
+                result[key] = clean_buttons(raw[key], limit)
+            except (KeyError, TypeError, ValueError):
+                result[key] = DEFAULTS[key]
+        return result
 
-    def save(self, raw: Any) -> list[dict[str, str]]:
-        buttons = clean_buttons(raw)
+    def save(self, raw: Any) -> dict[str, list[dict[str, str]]]:
+        layouts = clean_layouts(raw)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         # mkstemp creates the file with mode 0600: commands can hold private data.
         handle, temporary = tempfile.mkstemp(dir=self.path.parent, prefix=".buttons-")
         try:
             with os.fdopen(handle, "w", encoding="utf-8") as file:
-                json.dump(buttons, file, ensure_ascii=False, indent=2)
+                json.dump(layouts, file, ensure_ascii=False, indent=2)
             os.replace(temporary, self.path)
         except BaseException:
             os.unlink(temporary)
             raise
-        return buttons
+        return layouts
 
-    def for_kindle(self) -> list[dict[str, str]]:
-        return [
-            {"id": button_id(b), "label": b["label"], "icon": b["icon"]} for b in self.load()
-        ]
+    def for_kindle(self) -> dict[str, list[dict[str, str]]]:
+        return {
+            key: [{"id": button_id(b), "label": b["label"], "icon": b["icon"]} for b in items]
+            for key, items in self.load().items()
+        }
 
     def find(self, wanted: str) -> dict[str, str] | None:
-        return next((b for b in self.load() if button_id(b) == wanted), None)
+        return next((b for items in self.load().values() for b in items if button_id(b) == wanted), None)
+
+    def mark_seen(self, layout: str | None) -> None:
+        """The Kindle fetched the buttons. A plugin that predates layout buttons sends no layout."""
+        self._seen = (time.monotonic(), layout if layout in SLOTS else None)
+
+    def kindle(self) -> dict[str, Any] | None:
+        """How many seconds ago the Kindle fetched the buttons, and the layout on its screen."""
+        if self._seen is None:
+            return None
+        return {"age": round(time.monotonic() - self._seen[0], 1), "layout": self._seen[1]}
 
 
 def list_apps(dirs: list[Path] | None = None) -> list[dict[str, str]]:

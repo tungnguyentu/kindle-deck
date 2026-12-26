@@ -174,7 +174,7 @@ class ContractTests(ServerTestCase):
             "screenshot": ["omarchy", "capture", "screenshot", "fullscreen", "save"],
             "lock": ["omarchy", "system", "lock"],
         }
-        self.assertEqual(set(expected) | {"play_pause"}, set(buttons.DEFAULT_IDS))
+        self.assertEqual(set(expected) | {"play_pause"}, {b["value"] for b in buttons.DEFAULTS["deck"]})
         for button_id, argv in expected.items():
             with self.subTest(button=button_id):
                 self.runner.calls.clear()
@@ -230,6 +230,10 @@ class ContractTests(ServerTestCase):
         )
         self.assertEqual(status, 200)
         self.assertEqual(data, self.state)
+        self.assertIsNone(self.server.store.kindle()["layout"])
+        self.request("GET", "/state?layout=clock", headers={"Authorization": TEST_BEARER})
+        self.request("GET", "/state?layout=deck", headers={"Authorization": "Bearer " + "W" * 32})
+        self.assertEqual(self.server.store.kindle()["layout"], "clock")
 
     def test_state_reader_failure_returns_json(self):
         self.server.state_reader = lambda: (_ for _ in ()).throw(RuntimeError("boom"))
@@ -584,7 +588,7 @@ class StateSourceTests(unittest.TestCase):
                 "weather": None,
                 "weather_detail": None,
                 "media": None,
-                "buttons": buttons.ButtonStore().for_kindle(),
+                "layouts": buttons.ButtonStore().for_kindle(),
             },
         )
 
@@ -814,7 +818,7 @@ class LiveServerTests(unittest.TestCase):
                 self.assertIn(" 200 ", head.splitlines()[0])
                 body = json.loads(raw_body)
                 self.assertEqual(
-                    set(body), {"time", "date", "date_short", "cpu", "ram", "disk", "weather", "weather_detail", "media", "buttons"}
+                    set(body), {"time", "date", "date_short", "cpu", "ram", "disk", "weather", "weather_detail", "media", "layouts"}
                 )
                 self.assertRegex(body["time"], r"^\d{2}:\d{2}$")
                 self.assertRegex(

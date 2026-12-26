@@ -2,6 +2,8 @@
 
 import http.client
 import json
+import shutil
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -16,6 +18,10 @@ URL = {"type": "url", "value": "https://example.com/a?b=1", "label": "Web", "ico
 COMMAND = {"type": "command", "value": "echo 'a b' ';' $HOME", "label": "Lệnh", "icon": "bolt"}
 
 
+def layouts(**changed):
+    return {**{key: [] for key in buttons.SLOTS}, **changed}
+
+
 class ButtonTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -24,28 +30,66 @@ class ButtonTests(unittest.TestCase):
         self.store = buttons.ButtonStore(self.dir / "deck/buttons.json")
 
     def test_defaults_are_valid_and_used_without_a_usable_file(self):
-        self.assertEqual(buttons.clean_buttons(buttons.DEFAULTS), buttons.DEFAULTS)
+        self.assertEqual(buttons.clean_layouts(buttons.DEFAULTS), buttons.DEFAULTS)
         self.assertEqual(self.store.load(), buttons.DEFAULTS)
         self.store.path.parent.mkdir()
-        for text in ("", "{", "null", '[{"type": "command"}]'):
+        for text in ("", "{", "null", "{}", '[{"type": "command"}]'):
             self.store.path.write_text(text)
             self.assertEqual(self.store.load(), buttons.DEFAULTS)
+
+    def test_one_broken_layout_does_not_affect_the_others(self):
+        self.store.save(layouts(clock=[URL]))
+        raw = json.loads(self.store.path.read_text())
+        self.store.path.write_text(json.dumps({**raw, "deck": [{}]}))
+        self.assertEqual(self.store.load(), layouts(clock=[URL], deck=buttons.DEFAULTS["deck"]))
+
+    def test_old_file_with_one_shared_list(self):
+        deck = buttons.DEFAULTS["deck"]
+        shared = [URL, APP, COMMAND, deck[1], *deck[3:9]]
+        self.store.path.parent.mkdir()
+        self.store.path.write_text(json.dumps(shared))
+        loaded = self.store.load()
+        self.assertEqual(loaded["deck"], shared)
+        self.assertEqual(loaded["clock"], shared[:6])
+        # volume_down is already one of the three large controls.
+        self.assertEqual(loaded["music"], buttons.DEFAULTS["music"][:3] + deck[3:5])
+        self.assertEqual(self.store.save(loaded), loaded)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_layouts_file_matches_the_plugin(self):
+        root = Path(buttons.__file__).resolve().parent.parent
+        fresh = subprocess.check_output(["luajit", root / "tools/export_layouts.lua"], text=True)
+        self.assertEqual(json.loads(fresh), buttons.LAYOUTS)
+        for layout in buttons.LAYOUTS:
+            slots = [item["slot"] for item in layout["items"] if "slot" in item]
+            self.assertEqual(sorted(slots), list(range(1, layout["slots"] + 1)))
+
+    def test_kindle_seen(self):
+        self.assertIsNone(self.store.kindle())
+        self.store.mark_seen("clock")
+        self.assertEqual(self.store.kindle()["layout"], "clock")
+        self.assertLess(self.store.kindle()["age"], 5)
+        for unknown in (None, "<b>"):
+            self.store.mark_seen(unknown)
+            self.assertIsNone(self.store.kindle()["layout"])
 
     def test_builtin_icons_exist(self):
         for name, (label, icon) in buttons.BUILTINS.items():
             self.assertIn(icon, buttons.ICONS, name)
 
     def test_save_is_private_and_keeps_order(self):
-        self.store.save([URL, APP, COMMAND])
-        self.assertEqual(self.store.load(), [URL, APP, COMMAND])
+        wanted = layouts(deck=[URL, APP, COMMAND], clock=[APP])
+        self.store.save(wanted)
+        self.assertEqual(self.store.load(), wanted)
         self.assertEqual(self.store.path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(len(list(self.store.path.parent.iterdir())), 1)
-        self.store.save([])
-        self.assertEqual(self.store.load(), [])
+        self.store.save(layouts())
+        self.assertEqual(self.store.load(), layouts())
 
     def test_kindle_never_sees_the_command(self):
-        self.store.save([COMMAND, APP])
-        for button in self.store.for_kindle():
+        self.store.save(layouts(dark=[COMMAND, APP]))
+        self.assertEqual(len(self.store.for_kindle()["dark"]), 2)
+        for button in self.store.for_kindle()["dark"]:
             self.assertEqual(set(button), {"id", "label", "icon"})
             self.assertRegex(button["id"], r"^[a-z0-9_]{1,32}$")
         self.assertNotIn("HOME", json.dumps(self.store.for_kindle()))
@@ -70,6 +114,12 @@ class ButtonTests(unittest.TestCase):
         for whole in ({}, [URL, URL], [URL] * 11):
             with self.assertRaises(buttons.InvalidButton):
                 buttons.clean_buttons(whole)
+        for whole in (None, [], {}, {"deck": []}, layouts(other=[])):
+            with self.assertRaises(buttons.InvalidButton):
+                buttons.clean_layouts(whole)
+        with self.assertRaises(buttons.InvalidButton) as caught:
+            buttons.clean_layouts(layouts(clock=buttons.DEFAULTS["deck"]))
+        self.assertEqual(caught.exception.layout, "clock")
 
     def test_commands_run_without_a_shell(self):
         calls = []
@@ -78,8 +128,8 @@ class ButtonTests(unittest.TestCase):
             def run(self, argv, *, detached=False):
                 calls.append((argv, detached))
 
-        self.store.save([APP, URL, COMMAND])
-        for button in self.store.for_kindle():
+        self.store.save(layouts(weather=[APP, URL, COMMAND]))
+        for button in self.store.for_kindle()["weather"]:
             server.perform_action(Runner(), button["id"], self.store)
         self.assertEqual(calls, [
             (["uwsm-app", "--", APP["value"]], True),
@@ -88,9 +138,9 @@ class ButtonTests(unittest.TestCase):
         ])
 
     def test_removed_button_no_longer_runs(self):
-        self.store.save([COMMAND])
+        self.store.save(layouts(deck=[COMMAND]))
         old = buttons.button_id(COMMAND)
-        self.store.save([{**COMMAND, "value": "echo new"}])
+        self.store.save(layouts(deck=[{**COMMAND, "value": "echo new"}]))
         with self.assertRaises(server.UnknownButton):
             server.perform_action(None, old, self.store)
 
@@ -142,14 +192,20 @@ class EditorTests(unittest.TestCase):
             self.assertEqual(self.request("GET", f"/icons/{name}.svg")[0].status, 200)
 
     def test_save_and_error_position(self):
-        response, body = self.request("PUT", "/api/buttons", json.dumps([URL, APP]))
-        self.assertEqual((response.status, json.loads(body)["buttons"]), (200, [URL, APP]))
-        response, body = self.request("PUT", "/api/buttons", json.dumps([URL, {**APP, "label": ""}]))
-        self.assertEqual((response.status, json.loads(body)["index"]), (400, 1))
-        self.assertEqual(self.store.load(), [URL, APP])
+        response, body = self.request("PUT", "/api/buttons", json.dumps(layouts(clock=[URL, APP])))
+        self.assertEqual((response.status, json.loads(body)["buttons"]), (200, layouts(clock=[URL, APP])))
+        response, body = self.request("PUT", "/api/buttons", json.dumps(layouts(clock=[URL, {**APP, "label": ""}])))
+        error = json.loads(body)
+        self.assertEqual((response.status, error["layout"], error["index"]), (400, "clock", 1))
+        self.assertEqual(self.store.load(), layouts(clock=[URL, APP]))
+
+    def test_kindle_status(self):
+        self.assertIsNone(json.loads(self.request("GET", "/api/kindle")[1]))
+        self.store.mark_seen("music")
+        self.assertEqual(json.loads(self.request("GET", "/api/kindle")[1])["layout"], "music")
 
     def test_other_sites_are_refused(self):
-        body = json.dumps([COMMAND])
+        body = json.dumps(layouts(deck=[COMMAND]))
         for headers in ({"Host": "evil.example"}, {"Origin": "http://evil.example"}, {"Origin": None}, {"Origin": "null"}):
             with self.subTest(headers=headers):
                 self.assertEqual(self.request("PUT", "/api/buttons", body, **headers)[0].status, 403)
@@ -159,7 +215,7 @@ class EditorTests(unittest.TestCase):
     def test_bad_requests(self):
         self.assertEqual(self.request("PUT", "/api/buttons", "{")[0].status, 400)
         self.assertEqual(self.request("PUT", "/api/buttons", b"\xff")[0].status, 400)
-        self.assertEqual(self.request("PUT", "/api/buttons", "x" * (editor.MAX_BODY + 1))[0].status, 400)
+        self.assertEqual(self.request("PUT", "/api/buttons", **{"Content-Length": str(editor.MAX_BODY + 1)})[0].status, 400)
         self.assertEqual(self.request("PUT", "/other", "[]")[0].status, 404)
         for path in ("/icons/../main.lua", "/icons/none.svg", "/server.py"):
             self.assertEqual(self.request("GET", path)[0].status, 404)
