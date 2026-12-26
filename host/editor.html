@@ -279,7 +279,7 @@ function drawKindle() {
   $('kindle').textContent = text
   if (savedAt === null || changed()) return
   if (received && kindle.layout) { savedAt = null; say('Đã lưu. Kindle đã nhận nút mới.') }
-  else if (received) { savedAt = null; say('Đã lưu, nhưng Kindle đang chạy bản cũ. Hãy thoát KOReader rồi mở lại.', true) }
+  else if (received) say('Đã lưu, nhưng Kindle đang chạy bản cũ. Hãy thoát KOReader rồi mở lại.', true) // savedAt stays, so the text changes when the new version answers
   else if (performance.now() - savedAt > 90000) say('Đã lưu, nhưng Kindle chưa nhận. Hãy mở Kindle Deck trên Kindle.', true)
 }
 
