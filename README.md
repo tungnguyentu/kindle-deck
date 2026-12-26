@@ -1,5 +1,7 @@
 # Kindle Deck
 
+[English](README.en.md) | Tiếng Việt
+
 Biến một chiếc Kindle đã jailbreak thành màn hình phụ cho máy tính Linux: xem giờ, thời tiết, CPU, RAM, đĩa, bài đang phát, và bấm nút để điều khiển máy tính qua Wi-Fi.
 
 ![Mẫu Đồng hồ lớn](docs/images/clock-landscape.png)
@@ -49,6 +51,7 @@ mkdir -p ~/.config/kindle-deck
 Chép file dịch vụ mẫu, sửa `--bind` thành địa chỉ của máy tính, rồi bật dịch vụ:
 
 ```sh
+mkdir -p ~/.config/systemd/user
 cp ~/kindle-deck/systemd/kindle-deck.service ~/.config/systemd/user/
 nano ~/.config/systemd/user/kindle-deck.service
 systemctl --user daemon-reload
@@ -103,7 +106,7 @@ Bản trước được giữ ở `/mnt/us/kindledeck-previous` trên Kindle.
 - Dịch vụ chỉ nhận địa chỉ nội bộ và yêu cầu mã truy cập ở mọi lần gọi.
 - Kindle chỉ gửi tên nút. Máy tính đối chiếu với danh sách lệnh có sẵn và không chạy qua shell.
 - Kết nối là HTTP không mã hóa, nên chỉ dùng trong mạng bạn tin tưởng.
-- Khi có `--weather`, máy tính hỏi vị trí ở `geo.omarchy.org` và gửi tọa độ đó đến Open-Meteo mỗi 15 phút. Bỏ `--weather` để tắt.
+- Khi có `--weather`, máy tính lấy vị trí từ `geo.omarchy.org`, hoặc dùng địa điểm bạn đã đặt trong widget thời tiết của Omarchy. Nó gửi tọa độ đó đến Open-Meteo mỗi 15 phút. Bỏ `--weather` để tắt.
 
 ## Phát triển
 
