@@ -3,3 +3,5 @@ __pycache__/
 # Holds the access token.
 config.lua
 token
+# Working notes, not part of the project.
+plans/
