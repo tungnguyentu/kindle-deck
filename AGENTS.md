@@ -47,7 +47,7 @@ After a change to `editor.html`, try the page in a browser. Use a temporary butt
 
 ## Deploy
 
-- `./deploy.sh` needs the Kindle awake with KOReader open. The plugin loads only when KOReader starts, so the user must quit KOReader and open it again. If "nothing changed" on the Kindle, check this first: an old plugin does not send `?layout=` in the server log.
+- `./deploy.sh` needs the Kindle awake with KOReader open. KOReader loads the plugin at startup. After a deploy, the user must quit KOReader and open it again. If "nothing changed" on the Kindle, check this first: an old plugin does not send `?layout=` in the server log.
 - After a change to the Python files, run `systemctl --user restart kindle-deck.service`. `editor.html` is read on every request.
 - The live service file is `~/.config/systemd/user/kindle-deck.service`. `systemd/kindle-deck.service` is only a sample.
 - The settings of the user are in `~/.config/kindle-deck/` (token, Kindle address, buttons). Do not overwrite them.
