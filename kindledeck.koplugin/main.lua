@@ -749,6 +749,7 @@ local KindleDeckView = InputContainer:extend{
 }
 
 function KindleDeckView:init()
+    if type(self.on_home) ~= "function" then self.on_home = nil end
     self.original_rotation_mode = self.plugin and self.plugin.original_rotation_mode
     if self.original_rotation_mode == nil then
         self.original_rotation_mode = current_screen_rotation()
@@ -947,7 +948,7 @@ end
 function KindleDeckView:buildItems()
     local buttons = self.button_sets[self.layout_key] or Layouts.default_set(self.layout_key)
     local items, resolved_key = Layouts.build(self.layout_key, self.width, self.height,
-        buttons)
+        buttons, self.on_home and { on_home = self.on_home } or nil)
     self.layout_key = resolved_key
     self.items = items
     self.paint_items = {}
@@ -1332,6 +1333,7 @@ end
 function KindleDeckView:onCloseWidget()
     if self.closed then return end
     self.closed = true
+    self.on_home = nil -- only requestClose may call it; KOReader closing the view must not
     local ok, err = pcall(function()
         self:closeMenuDialog()
         self:restoreRotation()
@@ -1584,7 +1586,7 @@ function KindleDeckView:handleMenuTap()
             end,
         },
         {
-            text = "Thoát",
+            text = self.on_home and "Về Kindle Tablet" or "Thoát",
             callback = function()
                 self:closeMenuDialog()
                 if self.closed then return end
@@ -1654,7 +1656,17 @@ function KindleDeckView:requestClose()
     self:closeMenuDialog()
     local ok, err = pcall(function() self:restoreRotation() end)
     if not ok then logger.err("KindleDeck close rotation:", err) end
-    UIManager:close(self, "full")
+    local home = self.on_home
+    self.on_home = nil
+    if type(home) == "function" then
+        UIManager:close(self)
+        UIManager:nextTick(function()
+            local called, call_err = pcall(home)
+            if not called then logger.err("KindleDeck home callback:", call_err) end
+        end)
+    else
+        UIManager:close(self, "full")
+    end
 end
 
 -- HTTP helpers -----------------------------------------------------------------
@@ -1792,6 +1804,7 @@ function KindleDeck:hasConfig()
 end
 
 function KindleDeck:init()
+    self.view = nil -- ReaderUI passes its ReaderView as attr.view; our deck view is created later
     local ok, err = pcall(function()
         self:loadConfig()
         if self.ui and self.ui.menu then
@@ -1830,13 +1843,17 @@ function KindleDeck:restoreRotation()
     end
 end
 
-function KindleDeck:showDeck()
+function KindleDeck:showDeck(opts)
     if self.view and not self.view.closed then return end
     self:loadConfig()
     local original = current_screen_rotation()
     self.original_rotation_mode = original
+    local on_home = type(opts) == "table" and opts.on_home or nil
+    if type(on_home) ~= "function" then on_home = nil end
     local created, view = pcall(function()
-        return KindleDeckView:new{ plugin = self, original_rotation_mode = original }
+        return KindleDeckView:new{
+            plugin = self, original_rotation_mode = original, on_home = on_home,
+        }
     end)
     if not created then
         self:restoreRotation()

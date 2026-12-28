@@ -21,6 +21,7 @@ local CONTROLS = {
     rotate = { id = "rotate", icon = "rotate", label = "Xoay" },
     close = { id = "close", icon = "close", label = "Thoát" },
 }
+local CLOSE_HOME = { id = "close", icon = "home", label = "Tablet" }
 -- Every layout has its own button list. This is how many buttons each one can show.
 M.slots = { combined = 6, clock = 6, deck = 10, music = 6, weather = 6, dark = 6, agents = 0 }
 M.max_buttons = 10
@@ -50,7 +51,7 @@ end
 local MARGIN, GAP = 24, 12
 local floor = math.floor
 
-local function builder()
+local function builder(home)
     local items = {}
     local b = { items = items }
     local function add(kind, item)
@@ -78,6 +79,16 @@ local function builder()
     -- button is a control name or { id, icon, label }.
     -- icon_size 0 means no icon, size 0 means no label.
     function b.button(button, x, y, w, h, icon_size, size, mode, extra)
+        local is_close = button == "close" or (type(button) == "table" and button.id == "close")
+        if home and is_close then
+            button = CLOSE_HOME
+            if icon_size == 0 then
+                icon_size = 20
+                if size > 20 then size = 20 end
+            end
+            if size == 0 then size = 14 end
+            mode = mode or "stack"
+        end
         button = CONTROLS[button] or button
         local item = {
             id = button.id, x = x, y = y, w = w, h = h, mode = mode or "stack", radius = 0,
@@ -192,7 +203,7 @@ function build.clock(b, W, H, landscape, buttons)
     end
 end
 
-function build.deck(b, W, H, landscape, buttons)
+function build.deck(b, W, H, landscape, buttons, home)
     local cols, rows = landscape and 4 or 3, landscape and 3 or 4
     local w = floor((W - MARGIN * 2 - GAP * (cols - 1)) / cols)
     local h = floor((H - MARGIN * 2 - GAP * (rows - 1)) / rows)
@@ -203,9 +214,18 @@ function build.deck(b, W, H, landscape, buttons)
         local y = MARGIN + floor((i - 1) / cols) * (h + GAP)
         if i == 1 or i == weather_slot then
             b.rect(x, y, w, h, "black", 14)
-            b.text(i == 1 and "time" or "temp", x + 8, y + 92, w - 16, 54, "center", "white")
-            b.text(i == 1 and "date_short" or "weather_text", x + 8, y + 126, w - 16, 18, "center", "white")
-            if i == 1 then b.tap("menu", x, y, w, h) end
+            if i == 1 and home then
+                b.text("time", x + 8, y + 66, w - 16, 54, "center", "white")
+                b.text("date_short", x + 8, y + 96, w - 16, 18, "center", "white")
+                local bh = 48
+                local by = y + h - 10 - bh
+                b.tap("menu", x, y, w, math.max(1, by - y - 4))
+                b.button("close", x + 10, by, w - 20, bh, 20, 18, "row", { radius = 10 })
+            else
+                b.text(i == 1 and "time" or "temp", x + 8, y + 92, w - 16, 54, "center", "white")
+                b.text(i == 1 and "date_short" or "weather_text", x + 8, y + 126, w - 16, 18, "center", "white")
+                if i == 1 then b.tap("menu", x, y, w, h) end
+            end
         else
             if buttons[next_button] then
                 b.button(buttons[next_button], x, y, w, h, 64, 18, "stack", { radius = 14 })
@@ -336,11 +356,18 @@ function build.agents(b, W, H, landscape)
     end
 end
 
--- An unknown key falls back to the first layout.
-function M.build(key, width, height, buttons)
+-- An unknown key falls back to the first layout. opts.on_home, when given, turns
+-- the close control into the way back to Kindle Tablet and adds it to the deck layout.
+function M.build(key, width, height, buttons, opts)
     if not build[key] then key = M.order[1] end
-    local b = builder()
-    build[key](b, width, height, width > height, buttons or M.default_set(key))
+    local home = false
+    if type(opts) == "function" or opts == true then
+        home = true
+    elseif type(opts) == "table" and opts.on_home then
+        home = true
+    end
+    local b = builder(home)
+    build[key](b, width, height, width > height, buttons or M.default_set(key), home)
     return b.items, key
 end
 

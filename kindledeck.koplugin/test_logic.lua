@@ -74,6 +74,8 @@ local ui_state = {
     repaint_calls = 0,
     close_calls = 0,
     closed_widgets = {},
+    close_refreshes = {},
+    next_tick_tasks = {},
     fail_show = false,
 }
 local function reset_ui()
@@ -91,6 +93,8 @@ local function reset_ui()
     ui_state.repaint_calls = 0
     ui_state.close_calls = 0
     ui_state.closed_widgets = {}
+    ui_state.close_refreshes = {}
+    ui_state.next_tick_tasks = {}
     ui_state.fail_show = false
     for i = #event_log, 1, -1 do event_log[i] = nil end
 end
@@ -130,9 +134,10 @@ package.preload["ui/uimanager"] = function()
                 ui_state.shown_view = widget
             end
         end,
-        close = function(_, widget)
+        close = function(_, widget, refreshtype)
             ui_state.close_calls = ui_state.close_calls + 1
             ui_state.closed_widgets[#ui_state.closed_widgets + 1] = widget
+            ui_state.close_refreshes[#ui_state.close_refreshes + 1] = refreshtype or false
             if widget and widget.is_dialog then
                 ui_state.closed_dialogs = ui_state.closed_dialogs + 1
                 if ui_state.shown_dialog == widget then ui_state.shown_dialog = nil end
@@ -160,6 +165,11 @@ package.preload["ui/uimanager"] = function()
         unschedule = function(_, fn)
             ui_state.unscheduled_calls = ui_state.unscheduled_calls + 1
             ui_state.active_tasks[fn] = nil
+        end,
+        nextTick = function(_, action, ...)
+            ui_state.next_tick_tasks[#ui_state.next_tick_tasks + 1] = {
+                action = action, args = { ... },
+            }
         end,
     }
 end
@@ -3150,6 +3160,166 @@ do
     mp:onCloseWidget()
 end
 
+end
+
+
+-- ---------------------------------------------------------------------------
+-- Home return in the deck: layouts, close control, menu and on_home callback.
+-- ---------------------------------------------------------------------------
+do
+local function home_rect(item)
+    return { x = item.x, y = item.y, w = item.w, h = item.h }
+end
+
+-- Every layout in both orientations: exactly one close control with home/Tablet,
+-- inside the screen and not covering the menu tap area.
+for _, key in ipairs(Layouts.order) do
+    for _, dims in ipairs({ { 800, 600 }, { 600, 800 } }) do
+        local width, height = dims[1], dims[2]
+        local items = Layouts.build(key, width, height, nil, { on_home = function() end })
+        local closes, menu_tap, time_text, date_text = {}, nil, nil, nil
+        for _, item in ipairs(items) do
+            if item.type == "button" and item.id == "close" then
+                closes[#closes + 1] = item
+            end
+            if item.type == "tap" and item.id == "menu" then menu_tap = item end
+            if item.type == "text" and item.key == "time" then time_text = item end
+            if item.type == "text" and item.key == "date_short" then date_text = item end
+            if item.type == "button" then
+                check(item.id ~= "close" or (item.icon == "home" and item.label == "Tablet"),
+                    "home close looks like home " .. key)
+                check(not (item.icon == "close"), "no close icon with home " .. key)
+                check(not (item.label == "Thoát"), "no Thoát label with home " .. key)
+            end
+        end
+        check(#closes == 1, "exactly one close control with home " .. key .. " " .. width)
+        local close = closes[1]
+        check(close.icon == "home" and close.label == "Tablet" and close.id == "close",
+            "close control home and Tablet " .. key .. " " .. width)
+        check(rect_inside(close, width, height), "close inside screen with home " .. key .. " " .. width)
+        check(menu_tap ~= nil, "menu tap exists with home " .. key)
+        check(not rects_overlap(close, menu_tap),
+            "close does not overlap menu tap with home " .. key .. " " .. width)
+        for _, item in ipairs(items) do
+            if item.type == "button" then
+                check(rect_inside(item, width, height), "button inside screen with home " .. key)
+            end
+        end
+        if key == "deck" then
+            check(close.h >= 48, "deck home button at least 48 high " .. width)
+            check(close.radius ~= nil and close.radius > 0, "deck home button rounded " .. width)
+            check(menu_tap.y + menu_tap.h <= close.y,
+                "deck menu tap ends above home button " .. width)
+            check(time_text and time_text.y == 24 + 66, "deck time moved up " .. width)
+            check(date_text and date_text.y == 24 + 96, "deck date moved up " .. width)
+        end
+    end
+end
+-- Without home the deck layout stays as before: no close control at all.
+for _, dims in ipairs({ { 800, 600 }, { 600, 800 } }) do
+    local count = 0
+    for _, item in ipairs(Layouts.build("deck", dims[1], dims[2])) do
+        if item.type == "button" and item.id == "close" then count = count + 1 end
+    end
+    check(count == 0, "deck without home keeps no close control " .. dims[1])
+end
+
+-- Closing with home: rotation restored, no full refresh, on_home once via nextTick.
+reset_settings()
+reset_ui()
+reset_screen(0)
+settings_state.values["kindledeck_layout"] = "deck"
+settings_state.values["kindledeck_landscape"] = true
+local hp = plugin:extend({ path = dir .. "no-such-plugin-dir" })
+local home_calls = 0
+hp:showDeck({ on_home = function() home_calls = home_calls + 1 end })
+local hv = hp.view
+check(hv ~= nil and screen_state.rotation_mode == 3, "home view opens landscape")
+check(hv.layout_key == "deck", "home view uses deck layout")
+local home_entry = find_entry(hv, function(item) return item.type == "button" and item.id == "close" end)
+check(home_entry ~= nil and home_entry.item.icon == "home" and home_entry.item.label == "Tablet",
+    "home view paints home close control")
+clear_log()
+ui_state.close_refreshes = {}
+check(find_tap(hv, "close"):onTap() == true, "home close tap returns true")
+check(hv.closed == true and hp.view == nil, "home close closes view")
+check(screen_state.rotation_mode == 0, "home close restores rotation")
+check(#ui_state.close_refreshes == 1 and ui_state.close_refreshes[1] == false,
+    "home close closes without full refresh")
+check(event_index("rotate:0") and event_index("close_repaint")
+    and event_index("rotate:0") < event_index("close_repaint"),
+    "home close restores rotation before close")
+check(home_calls == 0, "home callback waits for nextTick")
+check(#ui_state.next_tick_tasks == 1, "home close schedules one nextTick")
+local task = ui_state.next_tick_tasks[1]
+task.action(unpack(task.args))
+check(home_calls == 1, "home callback called once")
+hv:requestClose()
+check(home_calls == 1 and #ui_state.next_tick_tasks == 1, "home callback not called twice")
+
+-- Menu dialog with home: exit reads Về Kindle Tablet and closes with on_home.
+reset_settings()
+reset_ui()
+reset_screen(0)
+settings_state.values["kindledeck_layout"] = "music"
+local mp = plugin:extend({ path = dir .. "no-such-plugin-dir" })
+local menu_home_calls = 0
+mp:showDeck({ on_home = function() menu_home_calls = menu_home_calls + 1 end })
+local mv = mp.view
+attach_config(mp, mv)
+mv:onShow()
+check(find_tap(mv, "menu"):onTap() == true, "home view menu opens")
+local dlg = ui_state.shown_dialog
+check(dlg ~= nil, "home menu dialog shown")
+local last = dlg.buttons[#dlg.buttons]
+check(#last == 2 and last[1].text == "Xoay", "home menu keeps Xoay")
+check(last[2].text == "Về Kindle Tablet", "home menu exit label")
+ui_state.close_refreshes = {}
+last[2].callback()
+check(dlg.closed == true and mv.closed == true and mp.view == nil, "home menu exit closes deck")
+check(screen_state.rotation_mode == 0, "home menu exit restores rotation")
+check(#ui_state.close_refreshes >= 1
+    and ui_state.close_refreshes[#ui_state.close_refreshes] == false,
+    "home menu exit closes without full refresh")
+check(menu_home_calls == 0, "home menu callback waits for nextTick")
+check(#ui_state.next_tick_tasks == 1, "home menu schedules one nextTick")
+task = ui_state.next_tick_tasks[1]
+task.action(unpack(task.args))
+check(menu_home_calls == 1, "home menu callback called once")
+
+-- KOReader closing the view (exit, plugin close) never calls on_home.
+reset_settings()
+reset_ui()
+reset_screen(2)
+local ep = plugin:extend({ path = dir .. "no-such-plugin-dir" })
+local exit_calls = 0
+ep:showDeck({ on_home = function() exit_calls = exit_calls + 1 end })
+local ev = ep.view
+ui_state.close_refreshes = {}
+ep:onCloseWidget()
+check(ev.closed == true and ep.view == nil, "plugin close closes home view")
+check(screen_state.rotation_mode == 2, "plugin close restores rotation with home")
+check(#ui_state.next_tick_tasks == 0, "plugin close schedules no home callback")
+check(exit_calls == 0, "plugin close never calls on_home")
+check(#ui_state.close_refreshes == 1 and ui_state.close_refreshes[1] == "full",
+    "plugin close keeps its full refresh")
+
+-- No on_home: old menu label and full close refresh, no nextTick.
+reset_settings()
+reset_ui()
+reset_screen(0)
+local op = plugin:extend({ path = dir .. "no-such-plugin-dir" })
+op:showDeck()
+local ov = op.view
+check(find_tap(ov, "menu"):onTap() == true, "plain menu opens")
+local plain_dlg = ui_state.shown_dialog
+check(plain_dlg.buttons[#plain_dlg.buttons][2].text == "Thoát", "plain menu keeps Thoát")
+plain_dlg.buttons[#plain_dlg.buttons][2].callback()
+check(ov.closed == true, "plain close closes view")
+check(#ui_state.close_refreshes >= 1
+    and ui_state.close_refreshes[#ui_state.close_refreshes] == "full",
+    "plain close keeps full refresh")
+check(#ui_state.next_tick_tasks == 0, "plain close schedules no nextTick")
 end
 
 print("kindledeck logic: all tests passed")
