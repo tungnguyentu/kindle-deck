@@ -34,7 +34,7 @@ The screen has no separate button for this. In any layout, **tap the time** to o
 ![Tap the time, then select a layout in the menu](docs/images/change-layout.png)
 
 1. Tap the time.
-2. Select one of the seven layouts. The ● mark shows the current layout. "Xoay" rotates the screen, and "Thoát" closes Kindle Deck.
+2. Select one of the seven layouts. The ● mark shows the current layout. The bottom left button rotates the screen, and the bottom right button closes Kindle Deck.
 
 The plugin remembers the layout and the orientation. You can also change the layout from the PC, on the page to edit the buttons.
 
@@ -44,9 +44,9 @@ To edit the buttons, open `http://127.0.0.1:8771` on the PC. Only that PC can op
 
 ![The page to edit the buttons](docs/images/editor.png)
 
-A button does one of four things: control the PC (volume, music, workspaces, screen lock), open an application, open a web page, or run a command. You set the name and the icon, and you drag a button to move it. After you click "Lưu" (Save), the Kindle updates in about 30 seconds, and the page tells you when the Kindle has the new buttons.
+A button does one of four things: control the PC (volume, music, workspaces, screen lock), open an application, open a web page, or run a command. You set the name and the icon, and you drag a button to move it. After you click the save button in the bottom right corner, the Kindle updates in about 30 seconds, and the page tells you when the Kindle has the new buttons.
 
-Each layout has its own buttons. Select a layout in the top row, then edit its buttons. If the Kindle shows a different layout, click "Hiện mẫu này trên Kindle" (Show this layout on the Kindle). The Kindle changes in about 30 seconds.
+Each layout has its own buttons. Select a layout in the top row, then edit its buttons. If the Kindle shows a different layout, click the black button above the preview to show this layout on the Kindle. The Kindle changes in about 30 seconds.
 
 There are 240 icons, such as robots, AI and the logos of well-known applications. You can search the functions, the applications and the icons. The page is in Vietnamese, and most icons also have English search words.
 
@@ -57,13 +57,13 @@ A command runs directly, not in a shell, so symbols such as `|`, `>` and `&&` ha
 
 ## Agent board
 
-This layout shows the coding agents that run in the Tern terminal, in three groups: "Chờ bạn" (waits for you), "Đang làm" (works) and "Xong" (done). The number on the black bar is the total for the group. Below it are up to three cards in landscape and two cards in portrait. Tap a card to open that agent on the PC.
+This layout shows the coding agents that run in the Tern terminal, in three groups: waiting for you, working and done. The number on the black bar is the total for the group. Below it are up to three cards in landscape and two cards in portrait. Tap a card to open that agent on the PC.
 
 - The board finds Claude Code, Codex and OpenCode. It also finds agents on another computer that the Tern window is connected to. Agents outside Tern do not show.
 - The Kindle gets only the task title, folder name, agent type and state. It does not get the conversation.
 - The data can be up to about 30 seconds old. The time on a card starts when the agent changes its state. It is empty if the service started after that change.
 - The board uses the state that Tern reports. If an agent continues by itself after a background task, Tern still reports it as done.
-- OpenCode shows only "Đang làm" and "Xong", because Tern does not report when OpenCode waits for an answer.
+- OpenCode shows only as working or done, because Tern does not report when OpenCode waits for an answer.
 
 ## Mocks
 
