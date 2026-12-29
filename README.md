@@ -1,85 +1,87 @@
 # Kindle Deck
 
-[English](README.en.md) | Tiếng Việt
+English | [Tiếng Việt](README.vi.md)
 
-Biến một chiếc Kindle đã jailbreak thành màn hình phụ cho máy tính Linux: xem giờ, thời tiết, CPU, RAM, đĩa, bài đang phát, và bấm nút để điều khiển máy tính qua Wi-Fi.
+Kindle Deck turns a jailbroken Kindle into a second screen for a Linux PC. It shows the time, the weather, the CPU, RAM and disk use, and the current song. You tap its buttons to control the PC over Wi-Fi.
 
-![Mẫu Đồng hồ lớn](docs/images/clock-landscape.png)
+![Large clock layout](docs/images/clock-landscape.png)
 
-Dự án gồm hai phần:
+The project has two parts:
 
-- `kindledeck.koplugin`: plugin KOReader, vẽ màn hình và gửi lệnh khi bạn chạm nút.
-- `host`: dịch vụ Python chạy trên máy tính, chỉ dùng thư viện chuẩn.
+- `kindledeck.koplugin`: a KOReader plugin that draws the screen and sends a command when you tap a button.
+- `host`: a Python service that runs on the PC. It uses only the standard library.
 
-## Các mẫu giao diện
+The text on the Kindle screen and on the button page is in Vietnamese. You can give your own buttons any name.
 
-Có bảy mẫu, mỗi mẫu có bản ngang và bản dọc. Hình dưới đây do chính code của plugin vẽ ra trên máy tính bằng `tools/preview.lua`, với dữ liệu mẫu.
+## Layouts
 
-| Mẫu | Ngang | Dọc |
+There are seven layouts. Each one has a landscape version and a portrait version. The plugin code drew these images on a PC with `tools/preview.lua` and sample data.
+
+| Layout | Landscape | Portrait |
 |---|---|---|
-| **Kết hợp**<br>Đủ thông tin và sáu nút | <img src="docs/images/combined-landscape.png" width="400" alt="Mẫu Kết hợp, ngang"> | <img src="docs/images/combined-portrait.png" width="225" alt="Mẫu Kết hợp, dọc"> |
-| **Đồng hồ lớn**<br>Đọc được giờ từ xa | <img src="docs/images/clock-landscape.png" width="400" alt="Mẫu Đồng hồ lớn, ngang"> | <img src="docs/images/clock-portrait.png" width="225" alt="Mẫu Đồng hồ lớn, dọc"> |
-| **Stream Deck**<br>Đủ mười nút | <img src="docs/images/deck-landscape.png" width="400" alt="Mẫu Stream Deck, ngang"> | <img src="docs/images/deck-portrait.png" width="225" alt="Mẫu Stream Deck, dọc"> |
-| **Trình phát nhạc**<br>Nút phát và âm lượng lớn | <img src="docs/images/music-landscape.png" width="400" alt="Mẫu Trình phát nhạc, ngang"> | <img src="docs/images/music-portrait.png" width="225" alt="Mẫu Trình phát nhạc, dọc"> |
-| **Thời tiết**<br>Có dự báo ba ngày | <img src="docs/images/weather-landscape.png" width="400" alt="Mẫu Thời tiết, ngang"> | <img src="docs/images/weather-portrait.png" width="225" alt="Mẫu Thời tiết, dọc"> |
-| **Tương phản đen**<br>Số liệu dạng thanh | <img src="docs/images/dark-landscape.png" width="400" alt="Mẫu Tương phản đen, ngang"> | <img src="docs/images/dark-portrait.png" width="225" alt="Mẫu Tương phản đen, dọc"> |
-| **Bảng agent**<br>Agent nào đang chờ bạn | <img src="docs/images/agents-landscape.png" width="400" alt="Mẫu Bảng agent, ngang"> | <img src="docs/images/agents-portrait.png" width="225" alt="Mẫu Bảng agent, dọc"> |
+| **Combined**<br>All the data and six buttons | <img src="docs/images/combined-landscape.png" width="400" alt="Combined layout, landscape"> | <img src="docs/images/combined-portrait.png" width="225" alt="Combined layout, portrait"> |
+| **Large clock**<br>You can read the time from far away | <img src="docs/images/clock-landscape.png" width="400" alt="Large clock layout, landscape"> | <img src="docs/images/clock-portrait.png" width="225" alt="Large clock layout, portrait"> |
+| **Stream Deck**<br>All ten buttons | <img src="docs/images/deck-landscape.png" width="400" alt="Stream Deck layout, landscape"> | <img src="docs/images/deck-portrait.png" width="225" alt="Stream Deck layout, portrait"> |
+| **Music player**<br>Large play and volume buttons | <img src="docs/images/music-landscape.png" width="400" alt="Music player layout, landscape"> | <img src="docs/images/music-portrait.png" width="225" alt="Music player layout, portrait"> |
+| **Weather**<br>Includes a three-day forecast | <img src="docs/images/weather-landscape.png" width="400" alt="Weather layout, landscape"> | <img src="docs/images/weather-portrait.png" width="225" alt="Weather layout, portrait"> |
+| **Dark contrast**<br>Shows the metrics as bars | <img src="docs/images/dark-landscape.png" width="400" alt="Dark contrast layout, landscape"> | <img src="docs/images/dark-portrait.png" width="225" alt="Dark contrast layout, portrait"> |
+| **Agent board**<br>Shows which agent waits for you | <img src="docs/images/agents-landscape.png" width="400" alt="Agent board layout, landscape"> | <img src="docs/images/agents-portrait.png" width="225" alt="Agent board layout, portrait"> |
 
-### Đổi mẫu, xoay màn hình
+### Change the layout or rotate the screen
 
-Màn hình không có nút đổi mẫu riêng. **Chạm vào giờ** ở bất kỳ mẫu nào để mở menu:
+The screen has no separate button for this. In any layout, **tap the time** to open the menu:
 
-![Chạm vào giờ, rồi chọn mẫu trong menu](docs/images/change-layout.png)
+![Tap the time, then select a layout in the menu](docs/images/change-layout.png)
 
-1. Chạm vào giờ.
-2. Chọn một trong bảy mẫu. Dấu ● chỉ mẫu đang dùng. "Xoay" đổi giữa ngang và dọc, "Thoát" đóng Kindle Deck.
+1. Tap the time.
+2. Select one of the seven layouts. The ● mark shows the current layout. "Xoay" rotates the screen, and "Thoát" closes Kindle Deck.
 
-Plugin nhớ mẫu và hướng cho lần mở sau. Bạn cũng đổi được mẫu từ máy tính, trong [trang tùy chỉnh nút](#tự-chọn-nút).
+The plugin remembers the layout and the orientation. You can also change the layout from the PC, on the page to edit the buttons.
 
-## Tự chọn nút
+## Choose your own buttons
 
-Mở `http://127.0.0.1:8771` trên máy tính để sửa các nút. Trang này chỉ mở được trên chính máy tính đó.
+To edit the buttons, open `http://127.0.0.1:8771` on the PC. Only that PC can open the page.
 
-![Trang tùy chỉnh nút](docs/images/editor.png)
+![The page to edit the buttons](docs/images/editor.png)
 
-Mỗi nút làm được một trong bốn việc: điều khiển máy (âm lượng, nhạc, workspace, khóa máy…), mở ứng dụng, mở trang web, hoặc chạy một lệnh. Bạn đặt tên, chọn biểu tượng và kéo thả để đổi chỗ. Sau khi bấm "Lưu", Kindle tự cập nhật trong khoảng 30 giây, và trang báo khi Kindle đã nhận.
+A button does one of four things: control the PC (volume, music, workspaces, screen lock), open an application, open a web page, or run a command. You set the name and the icon, and you drag a button to move it. After you click "Lưu" (Save), the Kindle updates in about 30 seconds, and the page tells you when the Kindle has the new buttons.
 
-Mỗi mẫu có bộ nút riêng. Chọn mẫu ở hàng trên cùng rồi sửa nút của mẫu đó. Nếu Kindle đang hiện mẫu khác, bấm "Hiện mẫu này trên Kindle": Kindle tự chuyển trong khoảng 30 giây.
+Each layout has its own buttons. Select a layout in the top row, then edit its buttons. If the Kindle shows a different layout, click "Hiện mẫu này trên Kindle" (Show this layout on the Kindle). The Kindle changes in about 30 seconds.
 
-Có 240 biểu tượng, gồm robot, AI và logo của các ứng dụng quen thuộc. Danh sách chức năng, ứng dụng và biểu tượng đều có ô tìm kiếm, gõ có dấu hay không dấu đều được.
+There are 240 icons, such as robots, AI and the logos of well-known applications. You can search the functions, the applications and the icons. The page is in Vietnamese, and most icons also have English search words.
 
-- Mẫu Stream Deck có tối đa 10 nút, các mẫu khác có tối đa 6 nút. Mẫu Bảng agent không có nút.
-- Mẫu Kết hợp chỉ hiện tên nút. Ba nút lớn của mẫu Trình phát nhạc chỉ hiện biểu tượng.
+- The Stream Deck layout has up to 10 buttons. The other layouts have up to 6. The Agent board has no buttons.
+- The Combined layout shows only the button names. The three large buttons of the Music player layout show only the icons.
 
-Lệnh chạy trực tiếp, không qua shell, nên các ký hiệu như `|`, `>` và `&&` không có tác dụng. Nếu cần chúng, bạn viết một script rồi cho nút chạy script đó. Danh sách nút được lưu ở `~/.config/kindle-deck/buttons.json`.
+A command runs directly, not in a shell, so symbols such as `|`, `>` and `&&` have no effect. If you need them, write a script and let the button run the script. The list is saved in `~/.config/kindle-deck/buttons.json`.
 
-## Bảng agent
+## Agent board
 
-Mẫu này hiện các agent viết code đang chạy trong terminal Tern, chia thành ba nhóm: "Chờ bạn", "Đang làm" và "Xong". Số trên thanh đen là tổng số agent của nhóm, bên dưới có tối đa ba thẻ khi màn hình ngang và hai thẻ khi màn hình dọc. Chạm vào một thẻ để mở agent đó trên máy tính.
+This layout shows the coding agents that run in the Tern terminal, in three groups: "Chờ bạn" (waits for you), "Đang làm" (works) and "Xong" (done). The number on the black bar is the total for the group. Below it are up to three cards in landscape and two cards in portrait. Tap a card to open that agent on the PC.
 
-- Claude Code, Codex và OpenCode được nhận ra, kể cả khi chạy trên máy khác mà cửa sổ Tern đang nối tới. Agent chạy ngoài Tern không hiện.
-- Kindle chỉ nhận tên việc, tên thư mục, loại agent và trạng thái, không nhận nội dung trò chuyện.
-- Thông tin có thể chậm tối đa khoảng 30 giây. Thời gian trên thẻ tính từ lúc agent đổi trạng thái, và để trống nếu dịch vụ khởi động sau lúc đó.
-- Bảng dùng trạng thái mà Tern báo. Khi một agent tự làm tiếp sau một việc chạy nền mà bạn không nhắn gì, Tern vẫn báo là đã xong.
-- OpenCode chỉ có "Đang làm" và "Xong", vì Tern không báo khi nó chờ bạn trả lời.
+- The board finds Claude Code, Codex and OpenCode. It also finds agents on another computer that the Tern window is connected to. Agents outside Tern do not show.
+- The Kindle gets only the task title, folder name, agent type and state. It does not get the conversation.
+- The data can be up to about 30 seconds old. The time on a card starts when the agent changes its state. It is empty if the service started after that change.
+- The board uses the state that Tern reports. If an agent continues by itself after a background task, Tern still reports it as done.
+- OpenCode shows only "Đang làm" and "Xong", because Tern does not report when OpenCode waits for an answer.
 
-## Bản phác thảo
+## Mocks
 
-Bản phác thảo HTML ban đầu nằm ở `docs/mock-combined.html` và `docs/mock-layouts.html`.
+The first HTML mocks are in `docs/mock-combined.html` and `docs/mock-layouts.html`.
 
-## Yêu cầu
+## Requirements
 
-- Kindle đã jailbreak, màn hình 600 × 800, có KOReader. Dự án được viết cho Kindle Basic 3 (KT4) và KOReader v2026.07.1. Các mẫu có số đo cố định, nên màn hình cỡ khác sẽ không khớp.
-- Máy tính chạy [Omarchy](https://omarchy.org) (Hyprland), Python 3.10 trở lên. Trên bản Linux khác, bạn sửa các lệnh trong `COMMANDS` ở `host/server.py`.
-- Hai máy cùng một mạng Wi-Fi.
+- A jailbroken Kindle with a 600 × 800 screen and KOReader. The project was written for the Kindle Basic 3 (KT4) and KOReader v2026.07.1. The layouts have fixed sizes, so they do not fit other screens.
+- A PC with [Omarchy](https://omarchy.org) (Hyprland) and Python 3.10 or later. On a different Linux system, change the commands in `COMMANDS` in `host/server.py`.
+- The two devices must be on the same Wi-Fi network.
 
-## Cài đặt
+## Installation
 
-Trong các lệnh dưới đây, `192.168.1.10` là địa chỉ của máy tính và `192.168.1.20` là địa chỉ của Kindle. Bạn thay bằng địa chỉ thật, và nên đặt IP cố định cho cả hai trong router.
+In the commands below, `192.168.1.10` is the address of the PC and `192.168.1.20` is the address of the Kindle. Replace them with your addresses. Reserve both addresses in your router, because the setup stops working if they change.
 
-### 1. Máy tính
+### 1. PC
 
-Tải dự án về thư mục nhà, rồi tạo mã truy cập:
+Download the project to your home folder and create an access token:
 
 ```sh
 git clone https://github.com/tungnguyentu/kindle-deck.git ~/kindle-deck
@@ -87,7 +89,7 @@ mkdir -p ~/.config/kindle-deck
 (umask 077; python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > ~/.config/kindle-deck/token)
 ```
 
-Chép file dịch vụ mẫu, sửa `--bind` thành địa chỉ của máy tính, rồi bật dịch vụ:
+Copy the sample service file, set `--bind` to the address of the PC, and start the service:
 
 ```sh
 mkdir -p ~/.config/systemd/user
@@ -97,7 +99,7 @@ systemctl --user daemon-reload
 systemctl --user enable --now kindle-deck
 ```
 
-Nếu máy tính dùng `ufw`, mở cổng cho riêng Kindle:
+If the PC uses `ufw`, open the port for the Kindle only:
 
 ```sh
 sudo ufw allow from 192.168.1.20 to any port 8770 proto tcp
@@ -105,25 +107,25 @@ sudo ufw allow from 192.168.1.20 to any port 8770 proto tcp
 
 ### 2. Kindle
 
-Tạo file `config.lua` có địa chỉ máy tính và mã truy cập. File này chứa mã bí mật và đã có trong `.gitignore`.
+On the PC, create `config.lua` with the address of the PC and the access token. This file holds a secret and is listed in `.gitignore`.
 
 ```sh
 (umask 077; printf 'return {\n    base_url = "http://192.168.1.10:8770",\n    token = "%s",\n}\n' \
     "$(cat ~/.config/kindle-deck/token)" > ~/.config/kindle-deck/config.lua)
 ```
 
-Thoát KOReader, cắm Kindle qua USB, rồi chép plugin và `config.lua` vào:
+Exit KOReader, connect the Kindle by USB, and copy the plugin and `config.lua`:
 
 ```sh
 cp -r ~/kindle-deck/kindledeck.koplugin /run/media/$USER/Kindle/koreader/plugins/
 cp ~/.config/kindle-deck/config.lua /run/media/$USER/Kindle/koreader/plugins/kindledeck.koplugin/
 ```
 
-Ngắt Kindle an toàn, mở lại KOReader, vào menu "More tools" và chọn "Kindle Deck".
+Eject the Kindle and open KOReader again. In the "More tools" menu, select "Kindle Deck".
 
-### 3. Cập nhật qua Wi-Fi (không bắt buộc)
+### 3. Updates over Wi-Fi (optional)
 
-Tạo một khóa SSH riêng và chép khóa công khai vào Kindle khi còn cắm USB:
+While the Kindle is connected by USB, create a separate SSH key and copy the public key to the Kindle:
 
 ```sh
 ssh-keygen -t ed25519 -N '' -f ~/.ssh/kindle_deck_ed25519
@@ -132,23 +134,25 @@ cat ~/.ssh/kindle_deck_ed25519.pub >> /run/media/$USER/Kindle/koreader/settings/
 echo 192.168.1.20 > ~/.config/kindle-deck/kindle-ip
 ```
 
-Trong KOReader, vào "Network", "SSH server", bật "Login with key only" rồi bật máy chủ. Từ đó, lệnh sau chạy kiểm tra và chép bản mới. Lệnh này cần `luajit`. Sau khi chép, bạn mở lại KOReader.
+In KOReader, open "Network", then "SSH server". Turn on "Login with key only", then start the server.
+
+The command below runs the tests and copies the new version to the Kindle. It needs `luajit` on the PC. After the copy, restart KOReader.
 
 ```sh
 ~/kindle-deck/deploy.sh
 ```
 
-Bản trước được giữ ở `/mnt/us/kindledeck-previous` trên Kindle.
+The previous version stays on the Kindle in `/mnt/us/kindledeck-previous`.
 
-## Bảo mật và dữ liệu gửi ra ngoài
+## Security and external services
 
-- Dịch vụ chỉ nhận địa chỉ nội bộ và yêu cầu mã truy cập ở mọi lần gọi.
-- Kindle chỉ gửi mã của nút. Máy tính đối chiếu với danh sách nút bạn đã lưu và không chạy qua shell. Kindle không thấy và không sửa được lệnh.
-- Trang tùy chỉnh nút chỉ nghe ở `127.0.0.1` và từ chối yêu cầu từ trang web khác. Trang không có mật khẩu, nên mọi chương trình và tài khoản trên máy tính đều mở được. Nếu dùng chung máy với người khác, hãy bỏ `--editor-port` khỏi file dịch vụ khi sửa nút xong.
-- Kết nối là HTTP không mã hóa, nên chỉ dùng trong mạng bạn tin tưởng.
-- Khi có `--weather`, máy tính lấy vị trí từ `geo.omarchy.org`, hoặc dùng địa điểm bạn đã đặt trong widget thời tiết của Omarchy. Nó gửi tọa độ đó đến Open-Meteo mỗi 15 phút. Bỏ `--weather` để tắt.
+- The service listens only on loopback or private addresses, and every request must have the access token.
+- The Kindle sends only the ID of a button. The PC looks for it in the list that you saved and does not use a shell. The Kindle cannot see or change the commands.
+- The button page listens only on `127.0.0.1` and refuses requests from other web sites. It has no password, so every program and every user account on the PC can open it. If you share the PC, remove `--editor-port` from the service file after you edit the buttons.
+- The connection is plain HTTP without encryption. Use it only on a network that you trust.
+- With `--weather`, the PC gets its location from `geo.omarchy.org`, or uses the place that you set in the Omarchy weather panel. It sends the coordinates to Open-Meteo every 15 minutes. To turn this off, remove `--weather`.
 
-## Phát triển
+## Development
 
 ```sh
 (cd host && python3 -m unittest)
@@ -156,6 +160,6 @@ Bản trước được giữ ở `/mnt/us/kindledeck-previous` trên Kindle.
 luajit tools/preview.lua clock landscape /tmp/clock.png
 ```
 
-Lệnh cuối vẽ một mẫu ra ảnh PNG. Lệnh này cần Pillow, `rsvg-convert` và font Noto Sans. Số đo của các mẫu nằm trong `kindledeck.koplugin/kindledeck_layouts.lua`. Sau khi sửa file đó, chạy `luajit tools/export_layouts.lua > host/layouts.json` để trang tùy chỉnh nút vẽ đúng.
+The last command draws one layout to a PNG file. It needs Pillow, `rsvg-convert` and the Noto Sans font. The sizes of all layouts are in `kindledeck.koplugin/kindledeck_layouts.lua`. After you change that file, run `luajit tools/export_layouts.lua > host/layouts.json`, so that the button page draws the new layout.
 
-Phần lớn biểu tượng lấy từ [Tabler Icons](https://tabler.io/icons), giấy phép MIT (`kindledeck.koplugin/icons/LICENSE-tabler-icons`). Logo thuộc về chủ sở hữu của chúng. Để thêm biểu tượng, đặt file SVG 24x24 vào `kindledeck.koplugin/icons/`, thêm một dòng vào `host/icons.json`, rồi chạy `./deploy.sh`.
+Most icons are from [Tabler Icons](https://tabler.io/icons), under the MIT license (`kindledeck.koplugin/icons/LICENSE-tabler-icons`). The logos belong to their owners. To add an icon, put a 24x24 SVG file in `kindledeck.koplugin/icons/`, add a line to `host/icons.json`, and run `./deploy.sh`.

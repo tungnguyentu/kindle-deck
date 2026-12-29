@@ -44,7 +44,7 @@ After a change to `editor.html`, try the page in a browser. Use a temporary butt
 - Every full repaint flashes the e-ink screen. Repaint only what changed.
 - Restore the original screen rotation on every way out of the plugin.
 - Keep the Kindle screen clean. The menu opens with a tap on the time and has no visible button. Hints for hidden gestures go in the README, with a picture.
-- The user interface is in Vietnamese. Update `README.md` (Vietnamese) and `README.en.md` together.
+- The user interface is in Vietnamese. Update `README.md` (English) and `README.vi.md` (Vietnamese) together.
 - Never commit `config.lua`, the token, real LAN addresses or home paths. Tests and docs use `192.168.1.10`.
 
 ## Deploy
